@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
@@ -31,3 +31,43 @@ class Chat(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow)
 
     owner: Mapped["User"] = relationship(back_populates="chats")
+
+
+class EvalRound(Base):
+    """One blind comparison: a query run against every candidate index.
+
+    ``label_map_json`` maps anonymous labels ("A".."E") to index names and
+    ``items_json`` holds the per-label result details (chunk ids, scores).
+    The voter never sees index names, only labels.
+    """
+
+    __tablename__ = "eval_rounds"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    query: Mapped[str] = mapped_column(Text)
+    pipeline: Mapped[str] = mapped_column(String(32), default="hybrid")
+    label_map_json: Mapped[str] = mapped_column(Text)
+    items_json: Mapped[str] = mapped_column(Text, default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    votes: Mapped[list["EvalVote"]] = relationship(back_populates="round", cascade="all, delete-orphan")
+
+
+class EvalVote(Base):
+    """A voter's full ordering of a round's labels, best first.
+
+    ``judge`` is NULL for human votes and holds the model id (e.g.
+    "qwen/qwen3-1.7b") for automatic LLM-judge votes.
+    """
+
+    __tablename__ = "eval_votes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    round_id: Mapped[int] = mapped_column(ForeignKey("eval_rounds.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    judge: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    ranking_json: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+    round: Mapped["EvalRound"] = relationship(back_populates="votes")

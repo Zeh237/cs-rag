@@ -113,8 +113,11 @@ class DocumentProcessor:
         return cache_dir / f"{Path(file_path).stem}_{pdf_hash}.md"
 
     def _save_vision_markdown_cache(self, file_path: str, page_texts: list[tuple[int, str]]) -> None:
+        from app.services.llm import normalize_heading_levels
+
         cache_path = self._vision_cache_path(file_path)
         md_content = "\n\n".join(f"[[PAGE {p}]]\n{t}" for p, t in page_texts if t and t.strip() != "[SKIP]")
+        md_content = normalize_heading_levels(md_content)
         cache_path.write_text(md_content, encoding="utf-8")
         print(f"Saved vision markdown cache to {cache_path}")
 
@@ -138,28 +141,58 @@ class DocumentProcessor:
         except Exception:
             return None
 
-    async def _transcribe_pdf_pages(self, file_path: str) -> list[tuple[int, str]]:
+    async def _transcribe_pdf_pages(
+        self, file_path: str, vlm_source: str | None = None
+    ) -> list[tuple[int, str]]:
+        import asyncio
         import base64
-        from app.services.llm import llm_service
+        from app.services.llm import llm_service, vision_api_key, VisionQuotaExhausted
         from app.core.config import settings
+
+        source = (vlm_source or settings.VLM_SOURCE or "local").strip().lower()
+        if source == "api" and not vision_api_key():
+            raise RuntimeError(
+                "VLM source 'api' requires VISION_API_KEY "
+                "(or ZAI_API_KEY / ZHIPU_API_KEY / GOOGLE_API_KEY / HF_TOKEN)"
+            )
 
         doc = fitz.open(file_path)
         page_texts = []
         n_pages = doc.page_count
+        previous_text: str | None = None
+        heading_history: list[str] = []
 
         for page_num in range(1, n_pages + 1):
             page = doc[page_num - 1]
+            used_fallback = False
             try:
-                pix = page.get_pixmap(dpi=settings.RESEARCH_DPI)
+                pix = page.get_pixmap(dpi=settings.VLM_DPI)
                 image_data = "data:image/png;base64," + base64.b64encode(pix.tobytes("png")).decode()
-                text = await llm_service.transcribe_page_image(image_data)
+                text = await llm_service.transcribe_page_image(
+                    image_data,
+                    source=source,
+                    previous_text=previous_text,
+                    heading_history=heading_history,
+                )
+            except VisionQuotaExhausted:
+                doc.close()
+                raise
             except Exception as e:
                 print(f"Vision transcription failed for page {page_num}: {e}. Falling back to standard text extraction.")
                 text = page.get_text("text")
+                used_fallback = True
             if text.strip() == "[SKIP]":
                 print(f"Page {page_num} marked as skip by vision model")
                 continue
             page_texts.append((page_num, text))
+            if not used_fallback:
+                previous_text = text
+                for line in text.splitlines():
+                    if line.startswith("#"):
+                        heading_history.append(line.strip())
+                heading_history = heading_history[-20:]
+            if source == "api" and settings.VLM_API_DELAY > 0:
+                await asyncio.sleep(settings.VLM_API_DELAY)
 
         doc.close()
         return page_texts

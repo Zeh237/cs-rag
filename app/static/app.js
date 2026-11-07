@@ -935,3 +935,200 @@ function escapeHtml(text) {
     div.textContent = String(text ?? '');
     return div.innerHTML;
 }
+// ─── Judge Tab (blind chunking eval) ──────────────────────────────────────────
+let judgeRoundId = null;
+let judgeOrder = [];
+let judgeItemsByLabel = {};
+let judgeTies = new Set();
+
+const judgeInput   = document.getElementById('judgeInput');
+const judgeBtn     = document.getElementById('judgeBtn');
+const judgeResults = document.getElementById('judgeResults');
+const judgeStatus  = document.getElementById('judgeStatus');
+const judgeVoteRow = document.getElementById('judgeVoteRow');
+const judgeVoteBtn = document.getElementById('judgeVoteBtn');
+const judgeVoteResult = document.getElementById('judgeVoteResult');
+const judgeBoard   = document.getElementById('judgeBoard');
+
+if (judgeBtn) judgeBtn.addEventListener('click', runBlindSearch);
+document.getElementById('judgeAutoBtn')?.addEventListener('click', runAutoRank);
+if (judgeInput) judgeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') runBlindSearch(); });
+if (judgeVoteBtn) judgeVoteBtn.addEventListener('click', submitJudgeVote);
+document.getElementById('judgeBoardBtn')?.addEventListener('click', loadLeaderboard);
+document.getElementById('tabJudge')?.addEventListener('click', loadLeaderboard);
+
+async function runBlindSearch() {
+    const query = judgeInput?.value.trim();
+    if (!query) return;
+    const pipeline = document.getElementById('judgePipeline')?.value || 'hybrid';
+    if (judgeBtn) judgeBtn.disabled = true;
+    if (judgeVoteRow) judgeVoteRow.classList.add('hidden');
+    if (judgeVoteResult) judgeVoteResult.classList.add('hidden');
+    if (judgeResults) judgeResults.innerHTML = '<div class="search-loading"><div class="spinner"></div><span>Searching all indexes…</span></div>';
+    if (judgeStatus) judgeStatus.textContent = '';
+    try {
+        const res = await fetch(`/blindeval/search?q=${encodeURIComponent(query)}&pipeline=${encodeURIComponent(pipeline)}&per_index=1`, { headers: authHeaders() });
+        const data = await res.json();
+        if (!res.ok) {
+            if (judgeResults) judgeResults.innerHTML = `<div class="error">${escapeHtml(data.detail || 'Search failed')}</div>`;
+            return;
+        }
+        judgeRoundId = data.round_id;
+        judgeOrder = (data.items || []).map(i => i.label);
+        judgeItemsByLabel = Object.fromEntries((data.items || []).map(i => [i.label, i]));
+        judgeTies = new Set();
+        renderJudgeItems(data.items || []);
+        if (judgeStatus) judgeStatus.textContent = `Round #${data.round_id} · ${data.items.length} anonymous results · order best-first with ▲▼, use ⛓ to tie equals, then submit.`;
+        if (judgeVoteRow) judgeVoteRow.classList.remove('hidden');
+    } catch (error) {
+        if (judgeResults) judgeResults.innerHTML = `<div class="error">Error: ${escapeHtml(error.message)}</div>`;
+    } finally {
+        if (judgeBtn) judgeBtn.disabled = false;
+    }
+}
+
+function renderJudgeItems(items) {
+    if (!judgeResults) return;
+    const byLabel = Object.fromEntries(items.map(i => [i.label, i]));
+    judgeResults.innerHTML = judgeOrder.map((label, pos) => {
+        const item = byLabel[label];
+        if (!item) return '';
+        const pages = item.page_start === item.page_end ? `p. ${item.page_start}` : `pp. ${item.page_start}–${item.page_end}`;
+        const body = item.truncated
+            ? `${escapeHtml(item.snippet)}… <button class="judge-expand" data-label="${label}">show more</button><span class="judge-full hidden">${escapeHtml(item.text)}</span>`
+            : escapeHtml(item.text);
+        const tied = pos > 0 && judgeTies.has(label);
+        return `<div class="judge-item${tied ? ' tied' : ''}" data-label="${label}">
+            <div class="judge-rank">#${pos + 1}</div>
+            <div class="judge-body">
+                <div class="judge-head"><span class="judge-label">${escapeHtml(label)}</span><span class="judge-title">${escapeHtml(item.title || '')}</span><span class="judge-pages">${escapeHtml(pages)}</span></div>
+                <div class="judge-text">${body}</div>
+            </div>
+            <div class="judge-controls">
+                <button data-move="up" data-label="${label}" ${pos === 0 ? 'disabled' : ''} aria-label="Move up">▲</button>
+                <button data-move="down" data-label="${label}" ${pos === judgeOrder.length - 1 ? 'disabled' : ''} aria-label="Move down">▼</button>
+                ${pos > 0 ? `<button data-tie="${label}" class="${tied ? 'tie-on' : ''}" title="Tie with the result above">⛓</button>` : ''}
+            </div>
+        </div>`;
+    }).join('');
+    judgeResults.querySelectorAll('button[data-move]').forEach(btn => {
+        btn.addEventListener('click', () => moveJudgeLabel(btn.dataset.label, btn.dataset.move));
+    });
+    judgeResults.querySelectorAll('button[data-tie]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const label = btn.dataset.tie;
+            if (judgeTies.has(label)) judgeTies.delete(label);
+            else judgeTies.add(label);
+            renderJudgeItems(judgeOrder.map(l => judgeItemsByLabel[l]).filter(Boolean));
+        });
+    });
+    judgeResults.querySelectorAll('.judge-expand').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const card = btn.closest('.judge-item');
+            const full = card?.querySelector('.judge-full');
+            const hidden = full?.classList.toggle('hidden');
+            btn.textContent = hidden ? 'show more' : 'show less';
+        });
+    });
+}
+
+function moveJudgeLabel(label, dir) {
+    const i = judgeOrder.indexOf(label);
+    const j = dir === 'up' ? i - 1 : i + 1;
+    if (i < 0 || j < 0 || j >= judgeOrder.length) return;
+    [judgeOrder[i], judgeOrder[j]] = [judgeOrder[j], judgeOrder[i]];
+    renderJudgeItems(judgeOrder.map(l => judgeItemsByLabel[l]).filter(Boolean));
+}
+
+function buildJudgeGroups() {
+    const groups = [];
+    for (const label of judgeOrder) {
+        if (groups.length > 0 && judgeTies.has(label)) groups[groups.length - 1].push(label);
+        else groups.push([label]);
+    }
+    return groups;
+}
+
+async function runAutoRank() {
+    const query = judgeInput?.value.trim();
+    if (!query) return;
+    const pipeline = document.getElementById('judgePipeline')?.value || 'hybrid';
+    const judgeModel = document.getElementById('judgeModel')?.value.trim() || null;
+    const btn = document.getElementById('judgeAutoBtn');
+    if (btn) btn.disabled = true;
+    if (judgeVoteRow) judgeVoteRow.classList.add('hidden');
+    if (judgeResults) judgeResults.innerHTML = '<div class="search-loading"><div class="spinner"></div><span>LLM judge ranking…</span></div>';
+    if (judgeStatus) judgeStatus.textContent = '';
+    try {
+        const res = await fetch('/blindeval/auto-rank', {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify({ query, pipeline, per_index: 1, judge_model: judgeModel }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            if (judgeResults) judgeResults.innerHTML = `<div class="error">${escapeHtml(data.detail || 'Auto-rank failed')}</div>`;
+            return;
+        }
+        const shown = data.ranking.map(g => g.map(escapeHtml).join(' = ')).join(' → ');
+        if (judgeResults) judgeResults.innerHTML = `<div class="result"><strong>LLM judge (${escapeHtml(data.judge)}) round #${data.round_id}.</strong> Best → worst: ${shown}<br><span class="card-desc">${escapeHtml(data.reason || '')}</span></div>`;
+        if (judgeStatus) judgeStatus.textContent = `Auto vote saved for round #${data.round_id}.`;
+        loadLeaderboard();
+    } catch (error) {
+        if (judgeResults) judgeResults.innerHTML = `<div class="error">Error: ${escapeHtml(error.message)}</div>`;
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function submitJudgeVote() {
+    if (!judgeRoundId || judgeOrder.length < 2) return;
+    if (judgeVoteBtn) judgeVoteBtn.disabled = true;
+    try {
+        const res = await fetch('/blindeval/vote', {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify({ round_id: judgeRoundId, ranking: buildJudgeGroups() }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            if (judgeVoteResult) {
+                judgeVoteResult.textContent = data.detail || 'Vote failed';
+                judgeVoteResult.classList.remove('hidden');
+            }
+            return;
+        }
+        if (judgeVoteResult) {
+            const shown = data.ranking.map(g => g.map(escapeHtml).join(' = ')).join(' → ');
+            judgeVoteResult.innerHTML = `<strong>Vote recorded.</strong> Best → worst: ${shown}`;
+            judgeVoteResult.classList.remove('hidden');
+        }
+        if (judgeVoteRow) judgeVoteRow.classList.add('hidden');
+        loadLeaderboard();
+    } catch (error) {
+        if (judgeVoteResult) {
+            judgeVoteResult.textContent = `Error: ${error.message}`;
+            judgeVoteResult.classList.remove('hidden');
+        }
+    } finally {
+        if (judgeVoteBtn) judgeVoteBtn.disabled = false;
+    }
+}
+
+async function loadLeaderboard() {
+    if (!judgeBoard) return;
+    try {
+        const res = await fetch('/blindeval/leaderboard', { headers: authHeaders() });
+        const data = await res.json();
+        if (!res.ok || !data.entries || data.entries.length === 0) {
+            judgeBoard.innerHTML = '<p class="card-desc">No votes yet — judge a query above to start the leaderboard.</p>';
+            return;
+        }
+        judgeBoard.innerHTML = `<p class="card-desc">${data.total_votes} votes across ${data.rounds} rounds.</p>
+        <table class="judge-table"><thead><tr><th>#</th><th>Index</th><th>Mean rank</th><th>Win rate</th><th>Votes</th></tr></thead><tbody>` +
+        data.entries.map((e, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(e.index)}</td><td>${e.mean_rank.toFixed(2)}</td><td>${(e.win_rate * 100).toFixed(0)}%</td><td>${e.votes}</td></tr>`).join('') +
+        `</tbody></table>`;
+    } catch (error) {
+        judgeBoard.innerHTML = `<div class="error">Error: ${escapeHtml(error.message)}</div>`;
+    }
+}

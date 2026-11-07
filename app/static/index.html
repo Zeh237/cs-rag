@@ -132,6 +132,7 @@
         <button class="tab-btn active" data-tab="ingest" id="tabIngest">📄 Ingest</button>
         <button class="tab-btn" data-tab="search" id="tabSearch">🔍 Search</button>
         <button class="tab-btn" data-tab="query" id="tabQuery">💬 Chat</button>
+        <button class="tab-btn" data-tab="judge" id="tabJudge">⚖️ Judge</button>
     </nav>
 
     <main class="main">
@@ -328,6 +329,42 @@
                     </div>
 
                 </div>
+            </div>
+        </section>
+        <!-- ── Judge (blind chunking eval) ─────────────────────────────── -->
+        <section id="judge-tab" class="tab-content">
+            <div class="card">
+                <h2>Blind Chunking Judge</h2>
+                <p class="card-desc">One query runs against all five chunking indexes. The top hit per index is shown anonymously as A–E — order them best-first. If results are equally good, link them with the tie button so they share a rank. Your ranking is saved and aggregated into a leaderboard.</p>
+
+                <div class="search-input-group">
+                    <input type="text" id="judgeInput" placeholder="Enter a question, e.g. What is an algorithm?">
+                    <select id="judgePipeline" class="judge-select">
+                        <option value="hybrid" selected>Hybrid</option>
+                        <option value="semantic">Semantic</option>
+                        <option value="keyword">Keyword</option>
+                    </select>
+                    <input type="text" id="judgeModel" class="judge-select" placeholder="nvidia/nemotron-3-nano-4b" style="max-width: 260px;">
+                    <button class="btn btn-primary" id="judgeBtn">Judge</button>
+                    <button class="btn btn-secondary" id="judgeAutoBtn">Auto-rank (LLM)</button>
+                </div>
+
+                <div class="judge-status" id="judgeStatus"></div>
+                <div id="judgeResults"></div>
+
+                <div class="card-actions hidden" id="judgeVoteRow">
+                    <button class="btn btn-primary" id="judgeVoteBtn">Submit ranking</button>
+                </div>
+                <div class="result hidden" id="judgeVoteResult"></div>
+            </div>
+
+            <div class="card">
+                <h2>Leaderboard</h2>
+                <p class="card-desc">Mean rank (lower is better) and win rate aggregated over all saved votes.</p>
+                <div class="card-actions">
+                    <button class="btn btn-secondary" id="judgeBoardBtn">Refresh leaderboard</button>
+                </div>
+                <div id="judgeBoard"></div>
             </div>
         </section>
     </main>

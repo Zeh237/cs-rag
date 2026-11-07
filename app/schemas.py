@@ -78,6 +78,57 @@ class SearchResponse(BaseModel):
     results: list[SearchHit]
 
 
+class EvalSearchItem(BaseModel):
+    label: str
+    title: str | None = None
+    text: str = ""
+    snippet: str = ""
+    truncated: bool = False
+    page_start: int = 1
+    page_end: int = 1
+
+
+class EvalRoundResponse(BaseModel):
+    round_id: int
+    query: str
+    pipeline: str
+    items: list[EvalSearchItem]
+
+
+class EvalVoteRequest(BaseModel):
+    round_id: int
+    ranking: list[str | list[str]]
+
+
+class EvalAutoRankRequest(BaseModel):
+    query: str
+    pipeline: str | None = None
+    per_index: int | None = None
+    judge_model: str | None = None
+
+
+class EvalAutoRankResponse(BaseModel):
+    round_id: int
+    query: str
+    pipeline: str
+    judge: str
+    ranking: list[list[str]]
+    reason: str = ""
+
+
+class EvalLeaderboardEntry(BaseModel):
+    index: str
+    votes: int
+    mean_rank: float
+    win_rate: float
+
+
+class EvalLeaderboard(BaseModel):
+    rounds: int
+    total_votes: int
+    entries: list[EvalLeaderboardEntry]
+
+
 class SourceHit(BaseModel):
     paper_id: str | None = None
     title: str | None = None

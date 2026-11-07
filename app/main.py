@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, chats, ingest, rag, search
+from app.api import auth, blindeval, chats, ingest, rag, search
 from app.core.config import settings
 from app.db.session import init_db
 from app.services.elasticsearch import es_service
@@ -27,6 +27,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="CSC RAG Engine", version="1.0.0", lifespan=lifespan)
 
     app.include_router(auth.router)
+    app.include_router(blindeval.router)
     app.include_router(chats.router)
     app.include_router(ingest.router)
     app.include_router(search.router)

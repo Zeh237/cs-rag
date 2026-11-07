@@ -95,6 +95,7 @@ Key variables:
 | `LLM_API_BASE` | The base URL of the local LLM | empty |
 | `LLM_MODEL` | The name of the LLM | empty |
 | `EMBEDDING_MODEL` | The sentence-transformer model for embeddings | `google/embeddinggemma-2` |
+| `EMBEDDING_DEVICE` | Force the embedding model onto a device (`cpu` on memory-constrained Apple Silicon) | empty (auto) |
 | `REDIS_HOST` | The Redis connection URL | `redis://localhost:6379/` |
 | `REDIS_PASSWORD` | The Redis password | empty |
 | `SECRET_KEY` | The signing key for access tokens | `change-me-in-production` |
@@ -180,7 +181,7 @@ The system supports five chunking strategies: fixed, recursive, semantic, docume
 
 - **fixed** — Chunks of exactly `chunk-size` words with `overlap` word overlap between consecutive chunks. No section awareness.
 - **recursive** — RecursiveCharacterTextSplitter from LangChain. Splits on whitespace boundaries; does not guarantee sentence boundaries.
-- **semantic** — LlamaIndex SemanticChunker with `all-MiniLM-L6-v2` embeddings. Produces variable-sized chunks based on topic coherence.
+- **semantic** — LangChain SemanticChunker with shared Gemma (`google/embeddinggemma-2`) embeddings. Produces variable-sized chunks based on topic coherence.
 - **document** — Splits respect section boundaries (`#`-headers in Markdown). Each chunk stays within a single document section.
 - **hierarchical** — LlamaIndex HierarchicalNodeParser. Produces a coarse-to-fine hierarchy: parent chunks at 2× target size and child chunks at target size, linked by parent/child relationships.
 

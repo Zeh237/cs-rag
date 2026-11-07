@@ -1,9 +1,124 @@
+import asyncio
 import json
+import re
 from typing import AsyncGenerator, Optional
 
 import httpx
 
 from app.core.config import settings
+
+_VLM_ATTEMPTS = 3
+
+
+def vision_api_key() -> str:
+    return (
+        settings.VISION_API_KEY
+        or settings.ZAI_API_KEY
+        or settings.ZHIPU_API_KEY
+        or settings.GOOGLE_API_KEY
+        or settings.HF_TOKEN
+    )
+
+
+class VisionQuotaExhausted(RuntimeError):
+    pass
+
+
+def _is_quota_error(body: str) -> bool:
+    lowered = body.lower()
+    return (
+        "quota" in lowered
+        or "resource_exhausted" in lowered
+        or "insufficient balance" in lowered
+        or "credit" in lowered
+        or "余额不足" in body
+    )
+
+
+def _normalize_markdown(text: str) -> str:
+    lines = []
+    in_code = False
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            lines.append(line)
+            continue
+        line = re.sub(r"^(\s*)[•·]\s+", r"\1- ", line)
+        if not in_code and line.startswith("#"):
+            line = re.sub(r"^(#+ )[oO]\.(?=\d)", r"\g<1>0.", line)
+        lines.append(line)
+    return "\n".join(lines)
+
+
+_TOP_LEVEL_UNNUMBERED = {
+    "exercises",
+    "problems",
+    "summary",
+    "references",
+    "bibliography",
+    "further reading",
+    "notes",
+    "index",
+    "glossary",
+    "appendix",
+    "preface",
+    "introduction",
+    "conclusion",
+    "solutions",
+}
+
+
+def normalize_heading_levels(text: str) -> str:
+    """Assign heading levels from numbering and document order."""
+    out = []
+    in_code = False
+    last_numbered = 1
+    first = True
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            out.append(line)
+            continue
+        if in_code or not line.startswith("#"):
+            out.append(line)
+            continue
+        body = line.lstrip("#").strip()
+        match = re.match(r"^(\d+(?:\.\d+)*)\.?\s+", body)
+        if match:
+            level = min(len(match.group(1).split(".")), 6)
+            last_numbered = level
+        elif re.match(r"^(chapter|lecture|part|unit)\s+\d+", body, re.IGNORECASE):
+            level = 1
+        else:
+            key = re.sub(r"[^a-z ]", "", body.lower()).strip()
+            if first:
+                level = 1
+            elif key in _TOP_LEVEL_UNNUMBERED:
+                level = 2
+            else:
+                level = min(last_numbered + 1, 6)
+        out.append("#" * level + " " + body)
+        first = False
+    return "\n".join(out)
+
+
+def _message_text(data: dict) -> str:
+    """Extract assistant text from an OpenAI-compatible response."""
+    choices = data.get("choices") or []
+    if not choices:
+        raise RuntimeError(f"VLM response has no choices: {str(data)[:300]}")
+    choice = choices[0]
+    message = choice.get("message") or {}
+    content = message.get("content")
+    if isinstance(content, list):
+        content = "".join(part.get("text", "") for part in content if isinstance(part, dict))
+    if not content:
+        raise RuntimeError(
+            "VLM response has empty content "
+            f"(finish_reason={choice.get('finish_reason')}). "
+            "For reasoning VLMs set VISION_API_DISABLE_REASONING=true."
+        )
+    return content.strip()
 
 _RESEARCH_TOOLS = [
     {
@@ -48,24 +163,120 @@ class LLMService:
         self.api_url = settings.LLM_API_BASE.rstrip("/") + "/chat/completions"
         self.model_name = settings.LLM_MODEL
         self.vision_model_name = settings.VISION_LLM_MODEL or self.model_name
+        self._exhausted_api_models: set[str] = set()
 
-    async def transcribe_page_image(self, image_data_uri: str) -> str:
+    async def transcribe_page_image(
+        self,
+        image_data_uri: str,
+        source: str | None = None,
+        previous_text: str | None = None,
+        heading_history: list[str] | None = None,
+    ) -> str:
+        source = (source or settings.VLM_SOURCE or "local").strip().lower()
+        if source == "api":
+            api_key = vision_api_key()
+            if not api_key:
+                raise RuntimeError(
+                    "VLM source 'api' requires VISION_API_KEY "
+                    "(or ZAI_API_KEY / ZHIPU_API_KEY / GOOGLE_API_KEY / HF_TOKEN)"
+                )
+            url = settings.VISION_API_BASE.rstrip("/") + "/chat/completions"
+            models = [
+                m.strip()
+                for m in settings.VISION_API_MODELS.split(",")
+                if m.strip()
+            ] or [settings.VISION_API_MODEL]
+            headers = {"Authorization": f"Bearer {api_key}"}
+        else:
+            url = self.api_url
+            models = [self.vision_model_name]
+            headers = {}
+
+        context_block = ""
+        if previous_text or heading_history:
+            tail = (previous_text or "").strip()
+            if len(tail) > settings.VLM_CONTEXT_CHARS:
+                tail = "..." + tail[-settings.VLM_CONTEXT_CHARS:]
+            headings = heading_history or []
+            outline = "\n".join(headings[-12:]) or "(none)"
+            current = next(
+                (h for h in reversed(headings) if re.match(r"^#+ \d", h)), None
+            )
+            current_line = ""
+            if current:
+                level = len(current.split(" ", 1)[0])
+                next_level = "#" * min(level + 1, 6)
+                current_line = (
+                    f"The current section is {current}. Any unnumbered heading on this "
+                    f"page that belongs to this section must use '{next_level}', not a "
+                    "higher level. Only a new numbered section may use the level implied "
+                    "by its number.\n"
+                )
+            context_block = (
+                "Document context from earlier pages. Use it only to keep heading "
+                "levels consistent; do not repeat or continue this text.\n"
+                f"Previous headings (most recent last):\n{outline}\n"
+                f"{current_line}"
+                f"Previous page ending:\n{tail or '(none)'}\n\n"
+            )
+
         prompt = (
-            "You are transcribing a single page from computer science course notes (algorithms, ML, OS, etc.). "
-            "Extract all substantive content: text, equations, algorithms, tables, figure descriptions, and code snippets. "
-            "Maintain structure (headings, bullet points, numbered lists) where possible. "
-            "\n\n"
-            "IMPORTANT — SKIP these pages entirely (return empty string): "
-            "Table of Contents, Index, Bibliography, References, Works Cited, "
-            "blank pages, cover pages, dedication pages. "
-            "Also ignore running headers/footers (page numbers, chapter titles repeated at top/bottom). "
-            "Do not include any introductory or conversational text. "
-            "If the page is substantive, transcribe/describe it directly. If it should be skipped, output exactly: [SKIP]"
-            "if a page has substantive content alongside anything that should be skipped, transcribe only the substantive content and ignore the rest."
-            "Keep headings and subheadings, but do not invent any headings that are not present on the page. these headings and subheadings should appear on a new line, and the text that follows should appear under it"
+            "You are transcribing a single page from computer science course notes "
+            "(algorithms, ML, OS, etc.) into clean Markdown. Extract all substantive content: "
+            "text, equations, algorithms, tables, figure descriptions, and code snippets.\n\n"
+            "Heading rules:\n"
+            "- Only mark text as a heading when it is a standalone, visually distinct title of a "
+            "section or subsection (larger font, bold, or clearly separated from the body).\n"
+            "- Use '#' for the document or chapter title, '##' for a numbered section (for example "
+            "'## 1.2 Multiplication'), '###' for an unnumbered subsection or a deeper numbered "
+            "subsection, and '####' for levels below that. Keep the exact heading number and "
+            "wording; do not add or remove punctuation.\n"
+            "- Keep the hierarchy consistent with the previous page. If the previous page was "
+            "inside a numbered section (for example '## 0.2 Multiplication'), an unnumbered "
+            "subheading on this page is a subsection and must use '###', not '##'. Do not "
+            "promote a subsection above its parent. If this page starts a new numbered "
+            "section, use the level implied by its number.\n"
+            "- Put each heading on its own line with a blank line before and after it. Never invent "
+            "a heading that is not on the page.\n"
+            "- Never turn a sentence, a paragraph, a list item, an exercise, a figure or table "
+            "caption, or emphasized body text into a heading. If you are unsure whether a line is "
+            "a heading, keep it as body text.\n"
+            "- A line at the very top of the page is often a running header that repeats the "
+            "chapter or section title (for example '0. INTRODUCTION' or '0.2 Multiplication'). "
+            "Omit it entirely: do not output it as a heading and do not output it as body text. "
+            "A heading at the top of the page is real only when the text after it starts a new "
+            "section; if the text continues a sentence or paragraph from the previous page, the "
+            "line is a running header and must be omitted.\n"
+            "- If the page has no title, start with the highest-level heading that is present; do "
+            "not add a page title.\n\n"
+            f"{context_block}"
+            "Other formatting rules:\n"
+            "- Use '-' for bullet lists and '1.' for numbered lists.\n"
+            "- Put only actual code or pseudocode in fenced blocks, for example ```python or "
+            "```text. Never wrap ordinary prose, a whole page, or the entire transcription in a "
+            "code fence.\n"
+            "- Write mathematics in LaTeX: '$...$' inline and '$$...$$' for display equations.\n"
+            "- Render tables as Markdown pipe tables.\n"
+            "- Label figures, tables, theorems, definitions, examples, and exercises in bold, for "
+            "example '**Figure 1.2:** ...' or '**Theorem 1.3.** ...'.\n\n"
+            "Skip rules:\n"
+            "- Default to transcribing. Most pages contain real content and must be "
+            "transcribed.\n"
+            "- Return exactly '[SKIP]' only when the page contains NOTHING but one of: a table "
+            "of contents, an index, a bibliography or reference list, a blank page, a cover "
+            "page, or a dedication page. If the page contains even one body paragraph, section "
+            "heading, worked example, figure, table, exercise, or footnote that belongs to the "
+            "document, do NOT return '[SKIP]'.\n"
+            "- When a page mixes real content with useless parts (running headers, page numbers, "
+            "footers, publisher boilerplate, or a short reference list), transcribe the real "
+            "content and silently omit the useless parts. Do not skip the whole page because of "
+            "them.\n"
+            "- Footnotes, endnotes, and citations that support body text are content: transcribe "
+            "them. A page full of footnotes is not a References page.\n"
+            "- Do not include any introductory or conversational text."
         )
         payload = {
-            "model": self.vision_model_name,
+            "model": models[0],
             "messages": [
                 {
                     "role": "user",
@@ -78,11 +289,53 @@ class LLMService:
             "temperature": 0.0,
             "stream": False,
         }
+        if source == "api" and settings.VISION_API_DISABLE_REASONING:
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+        last_error: Exception | None = None
+        quota_errors = 0
+        attempted = 0
         async with httpx.AsyncClient(timeout=180.0) as client:
-            response = await client.post(self.api_url, json=payload)
-            response.raise_for_status()
-            res_json = response.json()
-            return res_json["choices"][0]["message"]["content"].strip()
+            for model in models:
+                if source == "api" and model in self._exhausted_api_models:
+                    quota_errors += 1
+                    continue
+                attempted += 1
+                payload["model"] = model
+                model_quota = False
+                for attempt in range(_VLM_ATTEMPTS):
+                    try:
+                        response = await client.post(url, json=payload, headers=headers)
+                        if response.status_code in (402, 429) or response.status_code >= 500:
+                            body = response.text[:500]
+                            if (
+                                source == "api"
+                                and response.status_code in (402, 429)
+                                and _is_quota_error(body)
+                            ):
+                                last_error = VisionQuotaExhausted(
+                                    f"VLM API {model} quota exhausted: {body}"
+                                )
+                                self._exhausted_api_models.add(model)
+                                model_quota = True
+                                break
+                            raise RuntimeError(
+                                f"VLM API returned {response.status_code}: {body}"
+                            )
+                        response.raise_for_status()
+                        return _normalize_markdown(_message_text(response.json()))
+                    except Exception as e:
+                        last_error = e
+                        if attempt < _VLM_ATTEMPTS - 1:
+                            await asyncio.sleep(2**attempt)
+                if model_quota:
+                    quota_errors += 1
+        if attempted == 0 or quota_errors == len(models):
+            raise VisionQuotaExhausted(
+                f"VLM API quota exhausted for all models: {last_error}"
+            )
+        raise RuntimeError(
+            f"VLM transcription failed after {len(models)} model(s): {last_error}"
+        )
 
     async def rewrite_query_for_search(self, question: str, history: Optional[list[dict[str, str]]] = None) -> str:
         if history:

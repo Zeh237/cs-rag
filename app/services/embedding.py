@@ -13,6 +13,17 @@ def _is_embeddinggemma(model_id: str) -> bool:
     return "embeddinggemma" in (model_id or "").lower()
 
 
+def _free_memory() -> None:
+    try:
+        import torch
+
+        if torch.backends.mps.is_available():
+            torch.mps.synchronize()
+            torch.mps.empty_cache()
+    except Exception:
+        pass
+
+
 class EmbeddingService:
     """Text embeddings with task prompts for instruction-trained models.
 
@@ -26,9 +37,13 @@ class EmbeddingService:
         self._model = None
 
     def _load_kwargs(self) -> dict:
+        kwargs: dict = {}
         if _is_embeddinggemma(settings.EMBEDDING_MODEL):
-            return {"config_kwargs": {"vision_config": None, "audio_config": None}}
-        return {}
+            kwargs["config_kwargs"] = {"vision_config": None, "audio_config": None}
+        device = os.environ.get("EMBEDDING_DEVICE")
+        if device:
+            kwargs["device"] = device
+        return kwargs
 
     @property
     def model(self):
@@ -65,19 +80,22 @@ class EmbeddingService:
         return self._model
 
     def _encode(self, text: str, prompt_name: str | None):
-        model = self.model
-        normalize = _is_embeddinggemma(settings.EMBEDDING_MODEL)
-        prompts = getattr(model, "prompts", None) or {}
-        if prompt_name and prompt_name in prompts:
-            return model.encode(text, prompt_name=prompt_name, normalize_embeddings=normalize).tolist()
         try:
-            return model.encode(
-                text,
-                **({"prompt_name": prompt_name} if prompt_name else {}),
-                normalize_embeddings=normalize,
-            ).tolist()
-        except TypeError:
-            return model.encode(text).tolist()
+            model = self.model
+            normalize = _is_embeddinggemma(settings.EMBEDDING_MODEL)
+            prompts = getattr(model, "prompts", None) or {}
+            if prompt_name and prompt_name in prompts:
+                return model.encode(text, prompt_name=prompt_name, normalize_embeddings=normalize).tolist()
+            try:
+                return model.encode(
+                    text,
+                    **({"prompt_name": prompt_name} if prompt_name else {}),
+                    normalize_embeddings=normalize,
+                ).tolist()
+            except TypeError:
+                return model.encode(text).tolist()
+        finally:
+            _free_memory()
 
     def get_embeddings(self, text: str, task: str | None = None):
         prompt = {"query": _QUERY_PROMPT, "document": _DOCUMENT_PROMPT}.get(task or "")
@@ -88,6 +106,33 @@ class EmbeddingService:
 
     def get_document_embeddings(self, text: str):
         return self.get_embeddings(text, task="document")
+
+    def get_document_embeddings_batch(self, texts: list[str], batch_size: int = 32) -> list[list[float]]:
+        texts = list(texts)
+        if not texts:
+            return []
+        out: list[list[float]] = []
+        for i in range(0, len(texts), max(1, batch_size)):
+            out.extend(self._encode_batch(texts[i : i + max(1, batch_size)]))
+        return out
+
+    def _encode_batch(self, batch: list[str]) -> list[list[float]]:
+        try:
+            model = self.model
+            normalize = _is_embeddinggemma(settings.EMBEDDING_MODEL)
+            prompts = getattr(model, "prompts", None) or {}
+            kwargs: dict = {"normalize_embeddings": normalize}
+            if _DOCUMENT_PROMPT in prompts:
+                kwargs["prompt_name"] = _DOCUMENT_PROMPT
+            try:
+                vectors = model.encode(batch, **kwargs).tolist()
+                if vectors and isinstance(vectors[0], list):
+                    return vectors
+            except (TypeError, RuntimeError):
+                pass
+            return [self.get_document_embeddings(t) for t in batch]
+        finally:
+            _free_memory()
 
 
 embedding_service = EmbeddingService()
