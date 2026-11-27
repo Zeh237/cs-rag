@@ -58,7 +58,10 @@ class Settings:
     )
     BLINDEVAL_PIPELINE: str = os.getenv("BLINDEVAL_PIPELINE", "hybrid")
     BLINDEVAL_PER_INDEX: int = int(os.getenv("BLINDEVAL_PER_INDEX", "1"))
-    JUDGE_MODEL: str = os.getenv("JUDGE_MODEL", "nvidia/nemotron-3-nano-4b")
+
+    JUDGE_API_BASE: str = os.getenv("JUDGE_API_BASE", "")
+    JUDGE_API_KEY: str = os.getenv("JUDGE_API_KEY", "")
+    JUDGE_MODEL: str = os.getenv("JUDGE_MODEL", "")
 
 
 settings = Settings()
