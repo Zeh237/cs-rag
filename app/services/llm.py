@@ -480,7 +480,14 @@ class LLMService:
             pass
         return question
 
-    def _build_payload(self, question: str, context_chunks: list[dict], history=None, stream: bool = False) -> dict:
+    def _build_payload(
+        self,
+        question: str,
+        context_chunks: list[dict],
+        history=None,
+        stream: bool = False,
+        model_name: str | None = None,
+    ) -> dict:
         context_lines = []
         for idx, chunk in enumerate(context_chunks, start=1):
             title = chunk.get("title") or "Course notes"
@@ -515,7 +522,32 @@ class LLMService:
         if history:
             messages.extend(history)
         messages.append({"role": "user", "content": user_prompt})
-        return {"model": self.model_name, "messages": messages, "temperature": 0.3, "stream": stream}
+        return {"model": model_name or self.model_name, "messages": messages, "temperature": 0.3, "stream": stream}
+
+    def resolve_chat_endpoint(self, model: str | None = None, *, research: bool = False) -> dict:
+        """Resolve the chat completion endpoint (url, model, headers, is_api) for a requested model."""
+        choice = (model or "").strip()
+        if not choice or choice == "default":
+            return {
+                "url": self.api_url,
+                "model": self.vision_model_name if research else self.model_name,
+                "headers": {},
+                "is_api": False,
+            }
+        if choice == "judge" or (settings.JUDGE_MODEL and choice == settings.JUDGE_MODEL):
+            judge = self.resolve_judge()
+            return {
+                "url": judge["base_url"] + "/chat/completions",
+                "model": judge["model"],
+                "headers": judge["headers"],
+                "is_api": True,
+            }
+        return {
+            "url": self.api_url,
+            "model": choice,
+            "headers": {},
+            "is_api": False,
+        }
 
     async def generate_response(
         self,
@@ -523,17 +555,21 @@ class LLMService:
         context_chunks: list[dict],
         history=None,
         temperature: float | None = None,
+        model: str | None = None,
     ) -> str:
-        payload = self._build_payload(question, context_chunks, history=history, stream=False)
+        endpoint = self.resolve_chat_endpoint(model, research=False)
+        payload = self._build_payload(question, context_chunks, history=history, stream=False, model_name=endpoint["model"])
         if temperature is not None:
             payload["temperature"] = temperature
+        if endpoint["is_api"] and getattr(settings, "VISION_API_DISABLE_REASONING", False):
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
         async with httpx.AsyncClient(timeout=300.0) as client:
             try:
-                response = await client.post(self.api_url, json=payload)
+                response = await client.post(endpoint["url"], json=payload, headers=endpoint["headers"])
                 response.raise_for_status()
                 return response.json()["choices"][0]["message"]["content"]
             except Exception as e:
-                return f"Failed to generate answer from local LLM: {e}"
+                return f"Failed to generate answer from LLM: {e}"
 
     # ------------------------------------------------------------------ #
     # LLM-as-judge (used by eval/judge_retrieval.py)
@@ -706,11 +742,20 @@ class LLMService:
             "reason": str(obj.get("reason") or "")[:400],
         }
 
-    async def stream_response(self, question: str, context_chunks: list[dict], history=None) -> AsyncGenerator[str, None]:
-        payload = self._build_payload(question, context_chunks, history=history, stream=True)
+    async def stream_response(
+        self,
+        question: str,
+        context_chunks: list[dict],
+        history=None,
+        model: str | None = None,
+    ) -> AsyncGenerator[str, None]:
+        endpoint = self.resolve_chat_endpoint(model, research=False)
+        payload = self._build_payload(question, context_chunks, history=history, stream=True, model_name=endpoint["model"])
+        if endpoint["is_api"] and getattr(settings, "VISION_API_DISABLE_REASONING", False):
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
         async with httpx.AsyncClient(timeout=300.0) as client:
             try:
-                async with client.stream("POST", self.api_url, json=payload) as response:
+                async with client.stream("POST", endpoint["url"], json=payload, headers=endpoint["headers"]) as response:
                     response.raise_for_status()
                     async for line in response.aiter_lines():
                         line = line.strip()
@@ -742,6 +787,7 @@ class LLMService:
         max_pages: int = 12,
         max_tool_iters: int = 8,
         evidence_pages: Optional[set[int]] = None,
+        model: str | None = None,
     ) -> AsyncGenerator[str, None]:
         """Vision research mode: streams the model's final answer after it has
         used tools to read pages of a PDF. Tool results are returned as text
@@ -785,19 +831,22 @@ class LLMService:
             evidence_pages.update(page for page in pages_read if page is not None)
         limit_notified = False
 
+        endpoint = self.resolve_chat_endpoint(model, research=True)
         for _ in range(max_tool_iters):
             payload = {
-                "model": self.vision_model_name,
+                "model": endpoint["model"],
                 "messages": messages,
                 "tools": _RESEARCH_TOOLS,
                 "tool_choice": "auto",
                 "temperature": 0.2,
                 "stream": True,
             }
+            if endpoint["is_api"] and getattr(settings, "VISION_API_DISABLE_REASONING", False):
+                payload["chat_template_kwargs"] = {"enable_thinking": False}
             acc: dict[int, dict] = {}
             try:
                 async with httpx.AsyncClient(timeout=300.0) as client:
-                    async with client.stream("POST", self.api_url, json=payload) as response:
+                    async with client.stream("POST", endpoint["url"], json=payload, headers=endpoint["headers"]) as response:
                         response.raise_for_status()
                         async for line in response.aiter_lines():
                             line = line.strip()

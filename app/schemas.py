@@ -29,6 +29,10 @@ class CreateChatRequest(BaseModel):
     title: str = "New Chat"
 
 
+class RenameChatRequest(BaseModel):
+    title: str
+
+
 class ChatResponse(BaseModel):
     id: int
     title: str

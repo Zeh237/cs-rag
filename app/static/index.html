@@ -10,16 +10,6 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/static/styles.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-    <style>
-        .app { max-width: none; width: 100%; height: 100vh; padding: 0; margin: 0; }
-        .header { padding: 14px 20px; margin-bottom: 0; }
-        .tabs { margin: 12px 20px 0; }
-        .main { display: flex; flex-direction: column; min-height: 0; }
-        .card { max-width: 900px; margin: 20px auto; }
-        #query-tab.active { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-        .chat-layout { flex: 1; min-height: 0; height: auto; border: none; border-radius: 0; box-shadow: none; }
-        .footer { display: none; }
-    </style>
 </head>
 <body>
 
@@ -27,7 +17,6 @@
 <div class="auth-overlay" id="authOverlay">
     <div class="auth-card" id="authCard">
 
-        <!-- Logo -->
         <div class="auth-logo">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
@@ -36,7 +25,6 @@
             <span>CS Notes</span>
         </div>
 
-        <!-- Login panel -->
         <div class="auth-panel" id="loginPanel">
             <h1 class="auth-title">Welcome back</h1>
             <p class="auth-subtitle">Sign in to continue studying your CS notes</p>
@@ -66,7 +54,6 @@
             <p class="auth-switch">Don't have an account? <button class="auth-link-btn" id="goToSignup">Create one</button></p>
         </div>
 
-        <!-- Signup panel -->
         <div class="auth-panel hidden" id="signupPanel">
             <h1 class="auth-title">Create account</h1>
             <p class="auth-subtitle">Join to start querying your CS course notes</p>
@@ -101,43 +88,41 @@
 
 <!-- ═══════════════════════════════════════════════════════════ MAIN APP -->
 <div class="app hidden" id="appShell">
-    <header class="header">
-        <div class="header-content">
-            <div class="logo">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
-                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
-                </svg>
-                <span>CS Notes</span>
-            </div>
-            <p class="tagline">Undergraduate CS Study Assistant — Q&amp;A over your course notes</p>
+    <header class="topbar">
+        <div class="brand">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+                <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            </svg>
+            <span>CS Notes</span>
         </div>
 
-        <div class="header-right">
+        <div class="topbar-actions">
             <div class="health-indicator" id="healthIndicator">
                 <span class="dot"></span>
-                <span>Checking...</span>
+                <span class="health-label">Checking...</span>
             </div>
-            <div class="user-pill" id="userPill">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                <span id="userPillName">—</span>
-                <button class="logout-btn" id="logoutBtn" title="Sign out">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <div class="menu-wrap">
+                <button class="icon-btn" id="menuBtn" aria-label="Open menu" aria-expanded="false" aria-haspopup="true">
+                    <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
                 </button>
+                <div class="menu-dropdown hidden" id="menuDropdown" role="menu">
+                    <div class="menu-section-label">Pages</div>
+                    <button class="menu-item tab-btn active" data-tab="query" id="tabQuery" role="menuitem">Chat</button>
+                    <button class="menu-item tab-btn" data-tab="search" id="tabSearch" role="menuitem">Search</button>
+                    <button class="menu-item tab-btn" data-tab="ingest" id="tabIngest" role="menuitem">Ingest</button>
+                    <button class="menu-item tab-btn" data-tab="judge" id="tabJudge" role="menuitem">Judge</button>
+                    <div class="menu-divider"></div>
+                    <div class="menu-user"><span id="userPillName">—</span></div>
+                    <button class="menu-item" id="logoutBtn" role="menuitem">Sign out</button>
+                </div>
             </div>
         </div>
     </header>
 
-    <nav class="tabs">
-        <button class="tab-btn active" data-tab="ingest" id="tabIngest">📄 Ingest</button>
-        <button class="tab-btn" data-tab="search" id="tabSearch">🔍 Search</button>
-        <button class="tab-btn" data-tab="query" id="tabQuery">💬 Chat</button>
-        <button class="tab-btn" data-tab="judge" id="tabJudge">⚖️ Judge</button>
-    </nav>
-
     <main class="main">
         <!-- ── Ingest ───────────────────────────────────────────────── -->
-        <section id="ingest-tab" class="tab-content active">
+        <section id="ingest-tab" class="tab-content">
             <div class="card">
                 <h2>Upload Documents</h2>
                 <p class="card-desc">Upload a PDF to index it for study queries. Fill in the metadata fields below.</p>
@@ -241,87 +226,114 @@
         </section>
 
         <!-- ── Chat (Query) ────────────────────────────────────────── -->
-        <section id="query-tab" class="tab-content">
-            <div class="chat-layout">
+        <section id="query-tab" class="tab-content active">
+            <div class="chat-layout" id="chatLayout">
 
-                <!-- Sidebar: chat list -->
                 <aside class="chat-sidebar" id="chatSidebar">
                     <div class="chat-sidebar-header">
                         <span class="chat-sidebar-title">Chats</span>
-                        <button class="new-chat-btn" id="newChatBtn" title="New chat">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
-                                <line x1="12" y1="5" x2="12" y2="19"/>
-                                <line x1="5" y1="12" x2="19" y2="12"/>
+                        <button class="icon-btn sidebar-toggle-btn" id="sidebarCloseBtn" aria-label="Collapse sidebar" title="Collapse sidebar">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                                <line x1="9" y1="3" x2="9" y2="21"/>
+                                <polyline points="15 9 12 12 15 15"/>
                             </svg>
                         </button>
                     </div>
+                    <button class="new-chat-btn" id="newChatBtn">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+                            <line x1="12" y1="5" x2="12" y2="19"/>
+                            <line x1="5" y1="12" x2="19" y2="12"/>
+                        </svg>
+                        <span>New chat</span>
+                    </button>
                     <div class="chat-list" id="chatList">
-                        <p class="chat-list-empty">No chats yet.<br>Click + to start one.</p>
+                        <p class="chat-list-empty">No chats yet.<br>Start a new one.</p>
                     </div>
                 </aside>
 
-                <!-- Main chat area -->
                 <div class="chat-container" id="chatContainer">
 
-                    <!-- No chat selected -->
+                    <button class="icon-btn sidebar-reopen-btn" id="sidebarOpenBtn" aria-label="Open sidebar" title="Open sidebar">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="3" width="18" height="18" rx="2"/>
+                            <line x1="9" y1="3" x2="9" y2="21"/>
+                            <polyline points="13 9 16 12 13 15"/>
+                        </svg>
+                    </button>
+
                     <div class="chat-no-selection" id="chatNoSelection">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="40" height="40">
                             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
                         </svg>
-                        <p>Select a chat or create a new one to get started.</p>
-                        <button class="btn btn-primary" id="newChatBtnAlt">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                            New Chat
-                        </button>
+                        <h2>No chat selected</h2>
+                        <p>Select a chat from the sidebar or start a new conversation.</p>
+                        <button class="btn btn-primary" id="newChatBtnAlt">New chat</button>
                     </div>
 
-                    <!-- Active chat -->
                     <div class="chat-active hidden" id="chatActive">
                         <div class="chat-header">
-                            <div class="chat-header-left">
-                                <h2 class="chat-title-label" id="chatTitleLabel">Chat</h2>
-                            </div>
+                            <h2 class="chat-title-label" id="chatTitleLabel">Chat</h2>
                             <div class="chat-header-right">
-                                <button class="chat-delete-btn" id="deleteChatBtn" title="Delete chat">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-                                </button>
+                                <div class="menu-wrap">
+                                    <button class="icon-btn" id="chatMenuBtn" aria-label="Chat options" aria-expanded="false" aria-haspopup="true">
+                                        <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+                                    </button>
+                                    <div class="menu-dropdown hidden" id="chatMenuDropdown" role="menu">
+                                        <button class="menu-item" id="renameChatBtn" role="menuitem">Rename chat</button>
+                                        <div class="menu-divider"></div>
+                                        <button class="menu-item menu-item-danger" id="deleteChatBtn" role="menuitem">Delete chat</button>
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
                         <div class="chat-messages" id="chatMessages">
                             <div class="chat-welcome" id="chatWelcome">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="40" height="40">
-                                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
-                                    <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
-                                    <line x1="12" y1="22.08" x2="12" y2="12"/>
-                                </svg>
-                                <p>Ask me anything about your CS notes.</p>
+                                <div class="welcome-icon">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                                        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                                        <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+                                        <line x1="12" y1="22.08" x2="12" y2="12"/>
+                                    </svg>
+                                </div>
+                                <h1>How can I help with your CS notes?</h1>
+                                <p>Ask about algorithms, machine learning, theory of computation, and more.</p>
                             </div>
                         </div>
+                        <button class="scroll-to-bottom hidden" id="scrollToBottom" aria-label="Scroll to bottom">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                        </button>
 
                         <div class="chat-input-area">
                             <div class="chat-mode-bar">
-                                <span class="chat-mode-label">Answer mode</span>
-                                <label class="chat-mode">
+                                <span class="chat-mode-label">Mode</span>
+                                <label class="chat-mode" title="Auto: uses vision research when available, otherwise retrieves relevant chunks">
                                     <input type="radio" name="answerMode" value="auto" checked>
                                     <span>Auto</span>
                                 </label>
-                                <label class="chat-mode" id="researchModeLabel">
+                                <label class="chat-mode" id="researchModeLabel" title="Research: deep-dives a document using a vision model (requires vision config)">
                                     <input type="radio" name="answerMode" value="research">
-                                    <span>Research (vision)</span>
+                                    <span>Research</span>
                                 </label>
-                                <label class="chat-mode">
+                                <label class="chat-mode" title="Chunks: retrieves the most relevant text chunks and answers from them">
                                     <input type="radio" name="answerMode" value="chunks">
-                                    <span>Chunks (text)</span>
+                                    <span>Chunks</span>
                                 </label>
+                                <div class="chat-model-wrap">
+                                    <span class="chat-mode-label">Model</span>
+                                    <select id="chatModelSelect" class="chat-model-select" aria-label="Chat model" title="Select model for chat">
+                                        <option value="default">Default</option>
+                                    </select>
+                                </div>
                                 <span class="chat-mode-hint" id="chatModeHint"></span>
                             </div>
                             <div class="chat-input-wrapper">
                                 <textarea id="questionInput" placeholder="Ask a question about your CS notes..." rows="1"></textarea>
                                 <button class="chat-send-btn" id="queryBtn" disabled aria-label="Send message">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                        <line x1="22" y1="2" x2="11" y2="13"/>
-                                        <polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                                        <line x1="12" y1="19" x2="12" y2="5"/>
+                                        <polyline points="5 12 12 5 19 12"/>
                                     </svg>
                                 </button>
                             </div>
@@ -331,6 +343,7 @@
                 </div>
             </div>
         </section>
+
         <!-- ── Judge (blind chunking eval) ─────────────────────────────── -->
         <section id="judge-tab" class="tab-content">
             <div class="card">
@@ -368,10 +381,6 @@
             </div>
         </section>
     </main>
-
-    <footer class="footer">
-        <p>CS Notes Study Assistant — Built with FastAPI &amp; Elasticsearch</p>
-    </footer>
 </div>
 
 <!-- New Chat Modal -->
@@ -385,6 +394,21 @@
         <div class="modal-actions">
             <button class="btn btn-secondary" id="cancelNewChat">Cancel</button>
             <button class="btn btn-primary" id="confirmNewChat">Create</button>
+        </div>
+    </div>
+</div>
+
+<!-- Rename Chat Modal -->
+<div class="modal-backdrop hidden" id="renameChatModal">
+    <div class="modal-card">
+        <h3>Rename Chat</h3>
+        <div class="auth-field" style="margin-top:16px;">
+            <label for="renameChatTitle">New title</label>
+            <input type="text" id="renameChatTitle" placeholder="Chat title" maxlength="120">
+        </div>
+        <div class="modal-actions">
+            <button class="btn btn-secondary" id="cancelRenameChat">Cancel</button>
+            <button class="btn btn-primary" id="confirmRenameChat">Save</button>
         </div>
     </div>
 </div>

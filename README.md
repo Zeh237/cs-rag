@@ -96,8 +96,6 @@ Key variables:
 | `LLM_MODEL` | The name of the LLM | empty |
 | `EMBEDDING_MODEL` | The sentence-transformer model for embeddings | `google/embeddinggemma-2` |
 | `EMBEDDING_DEVICE` | Force the embedding model onto a device (`cpu` on memory-constrained Apple Silicon) | empty (auto) |
-| `REDIS_HOST` | The Redis connection URL | `redis://localhost:6379/` |
-| `REDIS_PASSWORD` | The Redis password | empty |
 | `SECRET_KEY` | The signing key for access tokens | `change-me-in-production` |
 | `DATABASE_URL` | The SQLAlchemy database URL | `sqlite+aiosqlite:///./rag.db` |
 

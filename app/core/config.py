@@ -44,9 +44,6 @@ class Settings:
     RESEARCH_TOP_K_DOCS: int = int(os.getenv("RESEARCH_TOP_K_DOCS", "1"))
     EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "google/embeddinggemma-2")
 
-    REDIS_HOST: str = os.getenv("REDIS_HOST", "redis://localhost:6379/")
-    REDIS_PASSWORD: str = os.getenv("REDIS_PASSWORD", "")
-
     SECRET_KEY: str = os.getenv("SECRET_KEY", "change-me-in-production")
     ALGORITHM: str = "HS256"
 

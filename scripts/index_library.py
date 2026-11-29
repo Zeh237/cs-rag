@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from elasticsearch.helpers import bulk
 
 from app.core.config import settings
+from app.db.session import get_or_create_department
 from app.services.chunking import (
     CHUNK_STRATEGIES,
     FALLBACK_COUNTS,
@@ -47,6 +48,10 @@ _VISION_HASH_SUFFIX = re.compile(r"^(?P<id>.+)_[0-9a-f]{12}$")
 def _vision_doc_id(path: Path) -> str:
     match = _VISION_HASH_SUFFIX.match(path.stem)
     return match.group("id") if match else path.stem
+
+
+def _slugify(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
 
 
 def load_metadata(notes_manifest: str) -> dict:
@@ -313,6 +318,7 @@ def build_actions(
     hierarchical_levels: str = "leaves",
     strict: bool = False,
     vlm_source: str | None = None,
+    department_id: int | None = None,
 ) -> list[dict]:
     document_files = select_document_files(notes_dir, only_md, use_vision_markdown)
     if not use_vision_markdown and not document_files:
@@ -386,6 +392,7 @@ def build_actions(
                 "title": meta.get("title") or doc_id,
                 "authors": meta.get("authors") or [],
                 "category": meta.get("category") or "Uncategorized",
+                "department_id": department_id,
                 "chunk_id": chunk_id,
                 "chunk_config": cfg_tag,
                 "page_number": page_start,
@@ -445,6 +452,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Index the notes into Elasticsearch.")
     parser.add_argument("--index", default=settings.INDEX_NAME)
     parser.add_argument("--notes-dir", default=settings.NOTES_DIR)
+    parser.add_argument(
+        "--department",
+        default="Computer Science",
+        help="Department name stamped on every chunk (created in the database if missing).",
+    )
     parser.add_argument("--strategy", choices=CHUNK_STRATEGIES, default=None)
     parser.add_argument("--chunk-size", type=int, default=300)
     parser.add_argument("--overlap", type=int, default=45)
@@ -524,6 +536,9 @@ def main() -> None:
 
     es_service.create_index_if_not_exists(index=args.index)
 
+    department_id = get_or_create_department(args.department, _slugify(args.department))
+    print(f"  Department: {args.department} (id={department_id})")
+
     metadata_map = load_metadata(str(Path(args.notes_dir) / "library_metadata.json"))
     try:
         actions = build_actions(
@@ -543,6 +558,7 @@ def main() -> None:
             hierarchical_levels=args.hierarchical_levels,
             strict=args.strict,
             vlm_source=args.vlm_source,
+            department_id=department_id,
         )
     except ValueError as e:
         print(f"Error: {e}")

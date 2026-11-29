@@ -31,5 +31,12 @@ class ChatService:
         await db.delete(chat)
         await db.commit()
 
+    async def rename_chat(self, chat_id: int, user_id: int, title: str, db: AsyncSession) -> Chat:
+        chat = await self.get_chat(chat_id, user_id, db)
+        chat.title = title
+        await db.commit()
+        await db.refresh(chat)
+        return chat
+
 
 chat_service = ChatService()

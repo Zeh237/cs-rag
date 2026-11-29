@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 
@@ -15,8 +16,10 @@ from app.services.chat import chat_service
 from app.services.elasticsearch import es_service
 from app.services.embedding import embedding_service
 from app.services.llm import llm_service
-from app.services.memory import memory_store
+from app.services.messages import DEFAULT_HISTORY_LIMIT, message_service
 from app.services.pdf import pdf_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/rag", tags=["RAG"])
 
@@ -29,7 +32,13 @@ _PAGE_MARKER_RE = re.compile(r"^\[\[PAGE (\d+)\]\]$")
 _PAGE_REF_RE = re.compile(r"\((p{1,2}\.)\s*(\d+(?:\s*[-–]\s*\d+)?)\)")
 
 
-def _research_enabled() -> bool:
+def _research_enabled(model: str | None = None) -> bool:
+    if model and model != "default":
+        try:
+            endpoint = llm_service.resolve_chat_endpoint(model, research=True)
+            return bool(endpoint["url"] and endpoint["model"])
+        except RuntimeError:
+            return False
     return bool(settings.VISION_LLM_MODEL and settings.LLM_API_BASE)
 
 
@@ -243,12 +252,25 @@ def _retrieve(search_query: str, limit: int) -> list[dict]:
     return _group_by_document(candidates, limit)
 
 
+async def _save_assistant(chat_id: int, content: str) -> None:
+    try:
+        await message_service.add_message_standalone(chat_id, "assistant", content)
+    except Exception as exc:
+        logger.warning("Failed to persist assistant message for chat %s: %s", chat_id, exc)
+
+
 @router.get("/ask", response_model=RagResponse)
-async def ask_rag(q: str = Query(...), limit: int = 4, window_size: int = 2, mode: str = Query("auto")):
+async def ask_rag(
+    q: str = Query(...),
+    limit: int = 4,
+    window_size: int = 2,
+    mode: str = Query("auto"),
+    model: str = Query("default"),
+):
     try:
         search_query = q
 
-        if _research_enabled() and mode != "chunks":
+        if _research_enabled(model) and mode != "chunks":
             hit = _top_research_hit(search_query)
             seed_images = _research_seed(hit) if hit else None
             if seed_images:
@@ -263,6 +285,7 @@ async def ask_rag(q: str = Query(...), limit: int = 4, window_size: int = 2, mod
                     toc_hint=_build_toc(hit["paper_id"]),
                     max_pages=settings.RESEARCH_MAX_PAGES,
                     evidence_pages=evidence_pages,
+                    model=model,
                 ):
                     answer += chunk
                 return RagResponse(
@@ -277,7 +300,7 @@ async def ask_rag(q: str = Query(...), limit: int = 4, window_size: int = 2, mod
             return RagResponse(question=q, answer="No matching notes found in the CS notes library. Try rephrasing your question.")
 
         context = _build_context(hits, window_size)
-        answer = await llm_service.generate_response(q, context)
+        answer = await llm_service.generate_response(q, context, model=model)
         answer = _linkify_citations(answer, context)
         return RagResponse(
             question=q,
@@ -297,19 +320,21 @@ async def ask_rag_stream(
     limit: int = 4,
     window_size: int = 2,
     mode: str = Query("auto"),
+    model: str = Query("default"),
     current_user: User = Depends(auth_service.get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     try:
+        llm_service.resolve_chat_endpoint(model)
         await chat_service.get_chat(chat_id, current_user.id, db)
-        session_id = str(chat_id)
-        history = await memory_store.get_history(session_id)
+        history = await message_service.get_history(chat_id, db, limit=DEFAULT_HISTORY_LIMIT)
+        await message_service.add_message(chat_id, "user", q, db)
         search_query = q
 
         research_hit: dict | None = None
         research_seed: list[dict] | None = None
         research_evidence_pages: set[int] = set()
-        if _research_enabled() and mode != "chunks":
+        if _research_enabled(model) and mode != "chunks":
             hit = _top_research_hit(search_query)
             seed = _research_seed(hit) if hit else None
             if seed:
@@ -319,10 +344,13 @@ async def ask_rag_stream(
         hits = [] if research_hit else _retrieve(search_query, limit)
 
         if not hits and research_hit is None:
+            no_results_answer = "No matching notes found in the CS notes library. Try rephrasing your question."
+
             async def no_results():
                 yield "event: sources\ndata: []\n\n"
                 yield "event: citations\ndata: []\n\n"
-                yield f"event: token\ndata: {json.dumps('No matching notes found in the CS notes library. Try rephrasing your question.')}\n\n"
+                yield f"event: token\ndata: {json.dumps(no_results_answer)}\n\n"
+                await _save_assistant(chat_id, no_results_answer)
                 yield "event: done\ndata: {}\n\n"
 
             return StreamingResponse(no_results(), media_type="text/event-stream")
@@ -345,13 +373,13 @@ async def ask_rag_stream(
                     history=history,
                     max_pages=settings.RESEARCH_MAX_PAGES,
                     evidence_pages=research_evidence_pages,
+                    model=model,
                 ):
                     tokens.append(chunk)
                     yield f"event: token\ndata: {json.dumps(chunk)}\n\n"
 
                 full_response = "".join(tokens)
-                await memory_store.add_message(session_id, "user", q)
-                await memory_store.add_message(session_id, "assistant", full_response)
+                await _save_assistant(chat_id, full_response)
                 sources = _research_sources(hit["paper_id"], hit["title"], research_evidence_pages)
                 yield f"event: sources\ndata: {json.dumps(sources)}\n\n"
                 yield "event: done\ndata: {}\n\n"
@@ -368,13 +396,12 @@ async def ask_rag_stream(
             yield f"event: citations\ndata: {json.dumps(citations)}\n\n"
 
             tokens = []
-            async for token in llm_service.stream_response(question=q, history=history, context_chunks=context):
+            async for token in llm_service.stream_response(question=q, history=history, context_chunks=context, model=model):
                 tokens.append(token)
                 yield f"event: token\ndata: {json.dumps(token)}\n\n"
 
             full_response = "".join(tokens)
-            await memory_store.add_message(session_id, "user", q)
-            await memory_store.add_message(session_id, "assistant", full_response)
+            await _save_assistant(chat_id, full_response)
             yield "event: done\ndata: {}\n\n"
 
         return StreamingResponse(event_stream(), media_type="text/event-stream", headers=_STREAM_HEADERS)

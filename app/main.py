@@ -9,7 +9,7 @@ from app.api import auth, blindeval, chats, ingest, rag, search
 from app.core.config import settings
 from app.db.session import init_db
 from app.services.elasticsearch import es_service
-from app.services.memory import memory_store
+from app.services.llm import llm_service
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 
@@ -20,7 +20,6 @@ async def lifespan(app: FastAPI):
     if not es_service.verify_connection():
         raise ConnectionError("Failed to connect to Elasticsearch")
     yield
-    await memory_store.close()
 
 
 def create_app() -> FastAPI:
@@ -35,6 +34,14 @@ def create_app() -> FastAPI:
 
     @app.get("/health")
     def health_check():
+        judge_enabled = False
+        judge_model = settings.JUDGE_MODEL or ""
+        try:
+            judge_info = llm_service.resolve_judge()
+            judge_enabled = True
+            judge_model = judge_info["model"]
+        except RuntimeError:
+            pass
         return {
             "status": "ok",
             "elasticsearch": es_service.verify_connection(),
@@ -42,6 +49,8 @@ def create_app() -> FastAPI:
             "llm_model": settings.LLM_MODEL,
             "vision_enabled": bool(settings.VISION_LLM_MODEL and settings.LLM_API_BASE),
             "vision_model": settings.VISION_LLM_MODEL,
+            "judge_enabled": judge_enabled,
+            "judge_model": judge_model,
             "embedding_model": settings.EMBEDDING_MODEL,
         }
 

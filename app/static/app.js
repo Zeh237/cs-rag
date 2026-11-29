@@ -146,6 +146,7 @@ signupForm?.addEventListener('submit', async (e) => {
 
 // Logout
 logoutBtn?.addEventListener('click', () => {
+    closeMenus();
     clearSession();
     activeChatId = null;
     showAuthOverlay();
@@ -169,6 +170,34 @@ if (authToken && currentUser) {
     showAuthOverlay();
 }
 
+// ─── Menus ────────────────────────────────────────────────────────────────────
+const menuBtn         = document.getElementById('menuBtn');
+const menuDropdown    = document.getElementById('menuDropdown');
+const chatMenuBtn     = document.getElementById('chatMenuBtn');
+const chatMenuDropdown = document.getElementById('chatMenuDropdown');
+
+function setMenuOpen(btn, dropdown, open) {
+    if (!btn || !dropdown) return;
+    dropdown.classList.toggle('hidden', !open);
+    btn.setAttribute('aria-expanded', String(open));
+}
+
+function closeMenus() {
+    setMenuOpen(menuBtn, menuDropdown, false);
+    setMenuOpen(chatMenuBtn, chatMenuDropdown, false);
+}
+
+function toggleMenu(btn, dropdown) {
+    const willOpen = dropdown?.classList.contains('hidden');
+    closeMenus();
+    if (willOpen) setMenuOpen(btn, dropdown, true);
+}
+
+menuBtn?.addEventListener('click', (e) => { e.stopPropagation(); toggleMenu(menuBtn, menuDropdown); });
+chatMenuBtn?.addEventListener('click', (e) => { e.stopPropagation(); toggleMenu(chatMenuBtn, chatMenuDropdown); });
+document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
+
 // ─── Tab Switching ────────────────────────────────────────────────────────────
 const tabBtns     = document.querySelectorAll('.tab-btn');
 const tabContents = document.querySelectorAll('.tab-content');
@@ -176,6 +205,7 @@ const tabContents = document.querySelectorAll('.tab-content');
 function showTab(tabName) {
     tabBtns.forEach(btn => btn.classList.toggle('active', btn.dataset.tab === tabName));
     tabContents.forEach(content => content.classList.toggle('active', content.id === `${tabName}-tab`));
+    closeMenus();
 }
 tabBtns.forEach(btn => btn.addEventListener('click', () => showTab(btn.dataset.tab)));
 
@@ -188,34 +218,100 @@ async function checkHealth() {
         const data = await res.json();
         capabilities = data;
         const ok   = data.status === 'ok' && data.elasticsearch;
-        indicator.querySelector('.dot').style.background = ok ? '#4ade80' : '#f87171';
+        indicator.querySelector('.dot').style.background = ok ? '#0a0a0a' : '#b42318';
         indicator.querySelector('span:last-child').textContent = ok ? 'Connected' : 'Disconnected';
         updateModeBar();
     } catch {
-        indicator.querySelector('.dot').style.background = '#f87171';
+        indicator.querySelector('.dot').style.background = '#b42318';
         indicator.querySelector('span:last-child').textContent = 'Offline';
     }
 }
 
 function updateModeBar() {
+    const modelSelect   = document.getElementById('chatModelSelect');
+    const savedModel    = localStorage.getItem('csc_chat_model') || 'default';
+
+    if (modelSelect) {
+        const defaultName = capabilities?.llm_model || 'local';
+        const options = [
+            `<option value="default">Default (${escapeHtml(defaultName)})</option>`,
+        ];
+        if (capabilities?.judge_model) {
+            const disabledAttr = capabilities.judge_enabled ? '' : ' disabled';
+            const suffix = capabilities.judge_enabled ? '' : ' (no API key)';
+            options.push(
+                `<option value="judge"${disabledAttr}>Judge: ${escapeHtml(capabilities.judge_model)}${suffix}</option>`
+            );
+        }
+        modelSelect.innerHTML = options.join('');
+        if (savedModel === 'judge' && capabilities?.judge_enabled) {
+            modelSelect.value = 'judge';
+        } else {
+            modelSelect.value = 'default';
+        }
+    }
+    updateModeBarAvailability();
+}
+
+function updateModeBarAvailability() {
     const researchLabel = document.getElementById('researchModeLabel');
     const hintEl        = document.getElementById('chatModeHint');
     const researchRadio = researchLabel?.querySelector('input[value="research"]');
+    const modelSelect   = document.getElementById('chatModelSelect');
+    const selectedModel = modelSelect?.value || 'default';
+    const usingJudge    = selectedModel === 'judge' && capabilities?.judge_enabled;
+    const researchOk    = Boolean(capabilities?.vision_enabled || usingJudge);
 
-    if (capabilities?.vision_enabled) {
+    if (researchOk) {
         researchLabel?.classList.remove('disabled');
-        researchLabel?.setAttribute('title', `Vision model reads PDF pages as images (${capabilities.vision_model || 'vision model'})`);
-        if (hintEl) hintEl.textContent = `Vision: ${capabilities.vision_model || 'on'} · LLM: ${capabilities.llm_model || 'n/a'}`;
+        if (researchRadio) researchRadio.disabled = false;
+        const activeVision = usingJudge ? capabilities.judge_model : (capabilities?.vision_model || 'vision model');
+        researchLabel?.setAttribute('title', `Research: deep-dives a document using ${activeVision}`);
     } else {
         researchLabel?.classList.add('disabled');
-        researchLabel?.setAttribute('title', 'Vision model not configured — research mode unavailable');
-        if (researchRadio) researchRadio.disabled = true;
-        if (hintEl) hintEl.textContent = capabilities?.llm_model ? `LLM: ${capabilities.llm_model}` : '';
+        researchLabel?.setAttribute('title', 'Research mode requires a vision model — not configured');
+        if (researchRadio) {
+            researchRadio.disabled = true;
+            if (researchRadio.checked) {
+                const autoRadio = document.querySelector('input[name="answerMode"][value="auto"]');
+                if (autoRadio) autoRadio.checked = true;
+            }
+        }
+    }
+
+    if (hintEl) {
+        if (usingJudge) {
+            hintEl.textContent = `Model: ${capabilities.judge_model}`;
+        } else if (capabilities?.vision_enabled) {
+            hintEl.textContent = `Vision: ${capabilities.vision_model || 'on'} · LLM: ${capabilities.llm_model || 'n/a'}`;
+        } else {
+            hintEl.textContent = capabilities?.llm_model ? `LLM: ${capabilities.llm_model}` : '';
+        }
     }
 }
 
+document.getElementById('chatModelSelect')?.addEventListener('change', (e) => {
+    localStorage.setItem('csc_chat_model', e.target.value);
+    updateModeBarAvailability();
+});
+
 // ─── Chat List (Sidebar) ──────────────────────────────────────────────────────
+const chatLayout      = document.getElementById('chatLayout');
+const sidebarCloseBtn = document.getElementById('sidebarCloseBtn');
+const sidebarOpenBtn  = document.getElementById('sidebarOpenBtn');
 const chatListEl      = document.getElementById('chatList');
+
+function setSidebarCollapsed(collapsed) {
+    if (!chatLayout) return;
+    chatLayout.classList.toggle('sidebar-collapsed', collapsed);
+    localStorage.setItem('csc_sidebar_collapsed', collapsed ? '1' : '0');
+}
+
+if (localStorage.getItem('csc_sidebar_collapsed') === '1') {
+    setSidebarCollapsed(true);
+}
+sidebarCloseBtn?.addEventListener('click', () => setSidebarCollapsed(true));
+sidebarOpenBtn?.addEventListener('click', () => setSidebarCollapsed(false));
 const newChatModal    = document.getElementById('newChatModal');
 const newChatTitleEl  = document.getElementById('newChatTitle');
 const chatNoSelection = document.getElementById('chatNoSelection');
@@ -247,10 +343,34 @@ function renderChatList() {
     chatListEl.innerHTML = chatListData.map(c => `
         <div class="chat-list-item${c.id === activeChatId ? ' active' : ''}" data-id="${c.id}" id="chatItem-${c.id}">
             <span class="chat-list-item-name" title="${escapeHtml(c.title)}">${escapeHtml(c.title)}</span>
+            <button class="chat-list-item-del" data-id="${c.id}" title="Delete chat" aria-label="Delete chat">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
         </div>
     `).join('');
     chatListEl.querySelectorAll('.chat-list-item').forEach(item => {
-        item.addEventListener('click', () => selectChat(Number(item.dataset.id)));
+        item.addEventListener('click', (e) => {
+            if (e.target.closest('.chat-list-item-del')) return;
+            selectChat(Number(item.dataset.id));
+        });
+    });
+    chatListEl.querySelectorAll('.chat-list-item-del').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const id = Number(btn.dataset.id);
+            const chat = chatListData.find(c => c.id === id);
+            if (!confirm(`Delete "${chat?.title}"? This will clear all its history.`)) return;
+            try {
+                await fetch(`${API_BASE}/chats/${id}`, { method: 'DELETE', headers: authHeaders() });
+                chatListData = chatListData.filter(c => c.id !== id);
+                if (activeChatId === id) {
+                    activeChatId = null;
+                    chatNoSelection?.classList.remove('hidden');
+                    chatActive?.classList.add('hidden');
+                }
+                renderChatList();
+            } catch (e) { console.error('Failed to delete chat', e); }
+        });
     });
 }
 
@@ -269,12 +389,15 @@ function selectChat(chatId) {
         welcome.className = 'chat-welcome';
         welcome.id = 'chatWelcome';
         welcome.innerHTML = `
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="40" height="40">
-                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
-                <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
-                <line x1="12" y1="22.08" x2="12" y2="12"/>
-            </svg>
-            <p>Ask me anything about your indexed documents.</p>`;
+            <div class="welcome-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                    <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+                    <line x1="12" y1="22.08" x2="12" y2="12"/>
+                </svg>
+            </div>
+            <h1>How can I help with your CS notes?</h1>
+            <p>Ask about algorithms, machine learning, theory of computation, and more.</p>`;
         chatMessages.appendChild(welcome);
     }
     // Load existing history from API
@@ -342,6 +465,7 @@ document.getElementById('confirmNewChat')?.addEventListener('click', async () =>
 
 // ─── Delete Chat ──────────────────────────────────────────────────────────────
 document.getElementById('deleteChatBtn')?.addEventListener('click', async () => {
+    closeMenus();
     if (!activeChatId) return;
     const chat = chatListData.find(c => c.id === activeChatId);
     if (!confirm(`Delete "${chat?.title}"? This will clear all its history.`)) return;
@@ -354,6 +478,52 @@ document.getElementById('deleteChatBtn')?.addEventListener('click', async () => 
         chatActive?.classList.add('hidden');
     } catch (e) {
         console.error('Failed to delete chat', e);
+    }
+});
+
+// ─── Rename Chat ──────────────────────────────────────────────────────────────
+const renameChatModal  = document.getElementById('renameChatModal');
+const renameChatTitleEl = document.getElementById('renameChatTitle');
+
+function openRenameChatModal() {
+    const chat = chatListData.find(c => c.id === activeChatId);
+    if (!chat) return;
+    if (renameChatTitleEl) renameChatTitleEl.value = chat.title;
+    renameChatModal?.classList.remove('hidden');
+    setTimeout(() => renameChatTitleEl?.focus(), 50);
+}
+
+function closeRenameChatModal() {
+    renameChatModal?.classList.add('hidden');
+}
+
+document.getElementById('renameChatBtn')?.addEventListener('click', () => {
+    closeMenus();
+    openRenameChatModal();
+});
+document.getElementById('cancelRenameChat')?.addEventListener('click', closeRenameChatModal);
+renameChatModal?.addEventListener('click', (e) => { if (e.target === renameChatModal) closeRenameChatModal(); });
+renameChatTitleEl?.addEventListener('keydown', (e) => { if (e.key === 'Enter') document.getElementById('confirmRenameChat')?.click(); });
+
+document.getElementById('confirmRenameChat')?.addEventListener('click', async () => {
+    if (!activeChatId) return;
+    const newTitle = renameChatTitleEl?.value.trim();
+    if (!newTitle) return;
+    try {
+        const res = await fetch(`${API_BASE}/chats/${activeChatId}`, {
+            method: 'PATCH',
+            headers: authHeaders(),
+            body: JSON.stringify({ title: newTitle }),
+        });
+        if (!res.ok) { console.error('Rename failed'); return; }
+        const updated = await res.json();
+        const idx = chatListData.findIndex(c => c.id === activeChatId);
+        if (idx >= 0) chatListData[idx].title = updated.title || newTitle;
+        if (chatTitleLabel) chatTitleLabel.textContent = updated.title || newTitle;
+        renderChatList();
+        closeRenameChatModal();
+    } catch (e) {
+        console.error('Failed to rename chat', e);
     }
 });
 
@@ -556,11 +726,13 @@ async function runSearch() {
     try {
         let results = [];
         if (mode === 'hybrid') {
-            const [kwRes, semRes] = await Promise.all([
-                fetch(`${API_BASE}/search/keyword?q=${encodeURIComponent(query)}&limit=5`).then(r => r.json()),
-                fetch(`${API_BASE}/search/semantic?q=${encodeURIComponent(query)}&limit=5`).then(r => r.json())
-            ]);
-            results = mergeResults(kwRes.results || [], semRes.results || []);
+            const res = await fetch(`${API_BASE}/search/hybrid?q=${encodeURIComponent(query)}&limit=10`);
+            const data = await res.json();
+            if (!res.ok) {
+                if (searchResults) searchResults.innerHTML = `<div class="error">${escapeHtml(data.detail || 'Search failed')}</div>`;
+                return;
+            }
+            results = data.results || [];
         } else {
             const endpoint = mode === 'semantic' ? 'semantic' : 'keyword';
             const res  = await fetch(`${API_BASE}/search/${endpoint}?q=${encodeURIComponent(query)}&limit=10`);
@@ -723,19 +895,56 @@ function linkifyPageRefs(md, paperId) {
     });
 }
 
+const ASSISTANT_AVATAR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+</svg>`;
+
 function addChatMessage(role, content) {
     if (!chatMessages) return null;
     const welcome = chatMessages.querySelector('.chat-welcome');
     if (welcome) welcome.remove();
     const msg = document.createElement('div');
     msg.className = `chat-message ${role}`;
+    const row = document.createElement('div');
+    row.className = 'chat-row';
+    if (role === 'assistant') {
+        const avatar = document.createElement('div');
+        avatar.className = 'chat-avatar';
+        avatar.innerHTML = ASSISTANT_AVATAR;
+        row.appendChild(avatar);
+    }
     const bubble = document.createElement('div');
     bubble.className = 'chat-bubble';
     if (role === 'assistant') bubble.classList.add('prose');
     bubble.innerHTML = content;
-    msg.appendChild(bubble);
+    row.appendChild(bubble);
+    msg.appendChild(row);
+
+    // Copy button for assistant messages
+    if (role === 'assistant') {
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'chat-copy-btn';
+        copyBtn.title = 'Copy response';
+        copyBtn.setAttribute('aria-label', 'Copy response');
+        copyBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+        copyBtn.addEventListener('click', () => {
+            const text = bubble.innerText || bubble.textContent || '';
+            navigator.clipboard.writeText(text).then(() => {
+                copyBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>`;
+                copyBtn.classList.add('copied');
+                setTimeout(() => {
+                    copyBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+                    copyBtn.classList.remove('copied');
+                }, 2000);
+            }).catch(() => {});
+        });
+        msg.appendChild(copyBtn);
+    }
+
     chatMessages.appendChild(msg);
     chatMessages.scrollTop = chatMessages.scrollHeight;
+    updateScrollToBottom();
     return msg;
 }
 
@@ -746,10 +955,17 @@ function addTypingIndicator() {
     const msg = document.createElement('div');
     msg.className = 'chat-message assistant';
     msg.id = 'typingIndicator';
+    const row = document.createElement('div');
+    row.className = 'chat-row';
+    const avatar = document.createElement('div');
+    avatar.className = 'chat-avatar';
+    avatar.innerHTML = ASSISTANT_AVATAR;
     const bubble = document.createElement('div');
     bubble.className = 'chat-bubble chat-typing';
     bubble.innerHTML = '<span class="chat-thinking-text">Thinking</span><span class="chat-typing-dot"></span><span class="chat-typing-dot"></span><span class="chat-typing-dot"></span>';
-    msg.appendChild(bubble);
+    row.appendChild(avatar);
+    row.appendChild(bubble);
+    msg.appendChild(row);
     chatMessages.appendChild(msg);
     chatMessages.scrollTop = chatMessages.scrollHeight;
     return msg;
@@ -766,7 +982,26 @@ function addChatError(message) {
     err.textContent = message;
     chatMessages.appendChild(err);
     chatMessages.scrollTop = chatMessages.scrollHeight;
+    updateScrollToBottom();
 }
+
+// ─── Scroll-to-bottom button ──────────────────────────────────────────────────
+const scrollToBottomBtn = document.getElementById('scrollToBottom');
+
+function updateScrollToBottom() {
+    if (!chatMessages || !scrollToBottomBtn) return;
+    const distFromBottom = chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight;
+    scrollToBottomBtn.classList.toggle('hidden', distFromBottom < 80);
+}
+
+if (chatMessages) {
+    chatMessages.addEventListener('scroll', updateScrollToBottom);
+}
+scrollToBottomBtn?.addEventListener('click', () => {
+    if (chatMessages) {
+        chatMessages.scrollTo({ top: chatMessages.scrollHeight, behavior: 'smooth' });
+    }
+});
 
 function renderChatSources(sources) {
     if (!sources || sources.length === 0) return null;
@@ -841,7 +1076,9 @@ if (queryBtn) {
             const modeRadio = document.querySelector('input[name="answerMode"]:checked');
             const mode = modeRadio ? modeRadio.value : 'auto';
             const modeParam = mode === 'auto' ? '' : `&mode=${mode}`;
-            const url = `${API_BASE}/rag/ask/stream?q=${encodeURIComponent(question)}&chat_id=${activeChatId}&limit=4&window_size=2${modeParam}`;
+            const selectedModel = document.getElementById('chatModelSelect')?.value || 'default';
+            const modelParam = selectedModel === 'default' ? '' : `&model=${encodeURIComponent(selectedModel)}`;
+            const url = `${API_BASE}/rag/ask/stream?q=${encodeURIComponent(question)}&chat_id=${activeChatId}&limit=4&window_size=2${modeParam}${modelParam}`;
             const res = await fetch(url, { headers: { 'Authorization': `Bearer ${authToken}` } });
 
             if (res.status === 401) { clearSession(); showAuthOverlay(); return; }
