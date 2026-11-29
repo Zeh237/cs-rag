@@ -408,7 +408,9 @@ async def ask_rag_stream(
     except HTTPException:
         raise
     except Exception as e:
+        error_message = str(e)
+
         async def error_stream():
-            yield f"event: error\ndata: {json.dumps(str(e))}\n\n"
+            yield f"event: error\ndata: {json.dumps(error_message)}\n\n"
 
         return StreamingResponse(error_stream(), media_type="text/event-stream", headers=_STREAM_HEADERS)

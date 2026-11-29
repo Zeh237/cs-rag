@@ -107,7 +107,6 @@ async def ingest_document(
     title: str = Form(...),
     authors: str = Form(...),
     primary_category: str = Form(...),
-    all_categories: str = Form(...),
     url: str | None = Form(None),
     use_vision: bool = Form(False),
 ):

@@ -57,13 +57,6 @@ class ChatDetailResponse(BaseModel):
     history: list[dict]
 
 
-class IngestResponse(BaseModel):
-    status: str
-    message: str
-    paper_id: str
-    chunks_indexed: int
-
-
 class SearchHit(BaseModel):
     score: float
     paper_id: str | None = None

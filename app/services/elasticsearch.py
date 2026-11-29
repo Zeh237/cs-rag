@@ -294,15 +294,6 @@ class ElasticsearchService:
 
         return normalize_scores(ranked[:limit])
 
-    @staticmethod
-    def expanded_text(hit: dict) -> str:
-        """Text to show or feed an LLM for a hit: the parent passage for hierarchical leaves, else the chunk."""
-        return hit.get("parent_text") or hit.get("text") or ""
-
-    def get_chunk_window(self, chunk_id: str, window_size: int = 1, index: str | None = None) -> str:
-        entries = self.get_chunk_window_entries(chunk_id, window_size, index=index)
-        return "\n\n".join(entry.get("text", "") for entry in entries)
-
     def search_pages(
         self,
         paper_id: str,

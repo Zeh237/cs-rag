@@ -55,10 +55,6 @@ class DocumentProcessor:
         return chunks
 
     async def chunk_pdf_vision(self, file_path: str, chunk_size: int = 1000, overlap: int = 200, use_cached: bool = True) -> list[dict]:
-        import base64
-        from app.services.llm import llm_service
-        from app.core.config import settings
-
         if not os.path.exists(file_path):
             raise FileNotFoundError(file_path)
 

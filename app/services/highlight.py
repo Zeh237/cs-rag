@@ -66,7 +66,7 @@ def merge_rects(rects) -> list[list[float]]:
 
     lines: list[list[list[float]]] = []
     for rect in valid_rects:
-        x0, y0, x1, y1 = rect
+        _, y0, _, y1 = rect
         height = y1 - y0
         placed = False
         for line in lines:

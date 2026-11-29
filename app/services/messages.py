@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Chat, Message
@@ -43,10 +43,6 @@ class MessageService:
     async def add_message_standalone(self, chat_id: int, role: str, content: str) -> None:
         async with AsyncSessionLocal() as db:
             await self.add_message(chat_id, role, content, db)
-
-    async def clear_chat(self, chat_id: int, db: AsyncSession) -> None:
-        await db.execute(delete(Message).where(Message.chat_id == chat_id))
-        await db.commit()
 
 
 message_service = MessageService()

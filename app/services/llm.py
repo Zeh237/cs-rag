@@ -441,45 +441,6 @@ class LLMService:
             f"VLM transcription failed after {len(models)} model(s): {last_error}"
         )
 
-    async def rewrite_query_for_search(self, question: str, history: Optional[list[dict[str, str]]] = None) -> str:
-        if history:
-            summary = "\n".join(f"{m['role'].capitalize()}: {m['content']}" for m in history[-4:])
-            prompt = (
-                "Given the following conversation history and a follow-up question, rephrase the follow-up question "
-                "to be a standalone search query for a library of undergraduate computer science course notes. "
-                "Do NOT answer the question. Return ONLY the rewritten query.\n\n"
-                f"Chat History:\n{summary}\n\n"
-                f"Follow-up Question: {question}\n"
-                "Standalone Search Query:"
-            )
-        else:
-            prompt = (
-                "You are converting a user question into a search query for a library of undergraduate computer "
-                "science course notes (algorithms, data structures, operating systems, networking, databases, "
-                "compilers, theory, discrete math, and more). Extract the core topics and concepts, expand "
-                "acronyms and abbreviations where helpful, and drop conversational filler. Do NOT answer the "
-                "question. Return ONLY the rewritten search query.\n\n"
-                f"Question: {question}\n"
-                "Search Query:"
-            )
-
-        payload = {
-            "model": self.model_name,
-            "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.0,
-            "stream": False,
-        }
-        try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
-                response = await client.post(self.api_url, json=payload)
-                if response.status_code == 200:
-                    rewritten = response.json()["choices"][0]["message"]["content"].strip()
-                    if rewritten:
-                        return rewritten
-        except Exception:
-            pass
-        return question
-
     def _build_payload(
         self,
         question: str,

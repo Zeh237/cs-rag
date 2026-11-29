@@ -298,7 +298,7 @@ async def mode_chunks(args, records, cache, model, api_key) -> None:
         return await llm_service.judge_chunk(question, text, reference, base_url=args.judge_base_url,
                                              api_key=api_key, model=args.judge_model)
 
-    errors, stopped = await run_pending(pending, worker, args.concurrency, cache, "chunk", "judging")
+    errors, _ = await run_pending(pending, worker, args.concurrency, cache, "chunk", "judging")
     if errors:
         print(f"  judge errors: {dict(errors)}")
 
