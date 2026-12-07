@@ -133,7 +133,7 @@ class SourceHit(BaseModel):
     page_number: int = 1
     page_start: int = 1
     page_end: int = 1
-    matching_score: float = 0.0
+    matching_score: float | None = None
     source_url: str | None = None
     local_pdf: bool = False
 

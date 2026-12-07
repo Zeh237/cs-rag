@@ -130,7 +130,6 @@ def _parse_json_object(text: str) -> dict | None:
         return None
     raw = text[lo : hi + 1]
     for candidate in (raw, re.sub(r'\\(?!["\\/]|u[0-9a-fA-F]{4})', r"\\\\", raw)):
-        # Second attempt repairs stray backslashes (LaTeX such as \max or \underline copied into a quote).
         try:
             obj = json.loads(candidate)
         except json.JSONDecodeError:
@@ -170,7 +169,6 @@ def _chunk_verdict(parts: list[dict]) -> str:
     return "partial"
 
 
-# Bump when a judge prompt changes: the evaluation script includes it in its cache keys.
 JUDGE_PROMPT_VERSION = "chunk-v2/answer-v1"
 
 _CHUNK_JUDGE_SYSTEM = (
@@ -532,14 +530,6 @@ class LLMService:
             except Exception as e:
                 return f"Failed to generate answer from LLM: {e}"
 
-    # ------------------------------------------------------------------ #
-    # LLM-as-judge (used by eval/judge_retrieval.py)
-    #
-    # Settings used when present (all optional): JUDGE_API_BASE, JUDGE_API_KEY,
-    # JUDGE_MODEL. Without them the judge falls back to the vision API
-    # credentials (VISION_API_BASE / vision_api_key() / first VISION_API_MODELS).
-    # An explicitly passed base_url never receives those fallback credentials.
-    # ------------------------------------------------------------------ #
 
     def resolve_judge(
         self,

@@ -1,11 +1,11 @@
-// ─── API Base & Auth State ────────────────────────────────────────────────────
+
 const API_BASE = '';
 let authToken = localStorage.getItem('csc_token') || null;
 let currentUser = JSON.parse(localStorage.getItem('csc_user') || 'null');
 let activeChatId = null;
 let capabilities = null;
 
-// ─── Auth Helpers ─────────────────────────────────────────────────────────────
+
 function authHeaders() {
     return { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authToken}` };
 }
@@ -20,11 +20,13 @@ function saveSession(token, user) {
 function clearSession() {
     authToken = null;
     currentUser = null;
+    activeChatId = null;
     localStorage.removeItem('csc_token');
     localStorage.removeItem('csc_user');
+    localStorage.removeItem('csc_active_chat');
 }
 
-// ─── Auth Overlay Logic ───────────────────────────────────────────────────────
+
 const authOverlay  = document.getElementById('authOverlay');
 const appShell     = document.getElementById('appShell');
 const loginPanel   = document.getElementById('loginPanel');
@@ -75,11 +77,11 @@ function showFormError(el, msg) {
     el.classList.remove('hidden');
 }
 
-// Switch panels
+
 goToSignup?.addEventListener('click', () => showAuthPanel(signupPanel));
 goToLogin?.addEventListener('click',  () => showAuthPanel(loginPanel));
 
-// Login
+
 loginForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     loginError.classList.add('hidden');
@@ -96,7 +98,7 @@ loginForm?.addEventListener('submit', async (e) => {
         });
         const data = await res.json();
         if (!res.ok) { showFormError(loginError, data.detail || 'Login failed'); return; }
-        // fetch /me to get user object
+
         const meRes = await fetch(`${API_BASE}/auth/me`, {
             headers: { 'Authorization': `Bearer ${data.access_token}` }
         });
@@ -110,7 +112,7 @@ loginForm?.addEventListener('submit', async (e) => {
     }
 });
 
-// Signup
+
 signupForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     signupError.classList.add('hidden');
@@ -128,7 +130,7 @@ signupForm?.addEventListener('submit', async (e) => {
         });
         const data = await res.json();
         if (!res.ok) { showFormError(signupError, data.detail || 'Registration failed'); return; }
-        // Auto-login after registration
+
         const loginRes = await fetch(`${API_BASE}/auth/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -144,7 +146,7 @@ signupForm?.addEventListener('submit', async (e) => {
     }
 });
 
-// Logout
+
 logoutBtn?.addEventListener('click', () => {
     closeMenus();
     clearSession();
@@ -152,7 +154,7 @@ logoutBtn?.addEventListener('click', () => {
     showAuthOverlay();
 });
 
-// Password visibility toggles
+
 document.querySelectorAll('.auth-eye-btn').forEach(btn => {
     btn.addEventListener('click', () => {
         const input = document.getElementById(btn.dataset.target);
@@ -163,14 +165,14 @@ document.querySelectorAll('.auth-eye-btn').forEach(btn => {
     });
 });
 
-// ─── Bootstrap ────────────────────────────────────────────────────────────────
+
 if (authToken && currentUser) {
     showApp();
 } else {
     showAuthOverlay();
 }
 
-// ─── Menus ────────────────────────────────────────────────────────────────────
+
 const menuBtn         = document.getElementById('menuBtn');
 const menuDropdown    = document.getElementById('menuDropdown');
 const chatMenuBtn     = document.getElementById('chatMenuBtn');
@@ -198,7 +200,7 @@ chatMenuBtn?.addEventListener('click', (e) => { e.stopPropagation(); toggleMenu(
 document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
 
-// ─── Tab Switching ────────────────────────────────────────────────────────────
+
 const tabBtns     = document.querySelectorAll('.tab-btn');
 const tabContents = document.querySelectorAll('.tab-content');
 
@@ -209,7 +211,7 @@ function showTab(tabName) {
 }
 tabBtns.forEach(btn => btn.addEventListener('click', () => showTab(btn.dataset.tab)));
 
-// ─── Health Check ─────────────────────────────────────────────────────────────
+
 async function checkHealth() {
     const indicator = document.getElementById('healthIndicator');
     if (!indicator) return;
@@ -295,7 +297,7 @@ document.getElementById('chatModelSelect')?.addEventListener('change', (e) => {
     updateModeBarAvailability();
 });
 
-// ─── Chat List (Sidebar) ──────────────────────────────────────────────────────
+
 const chatLayout      = document.getElementById('chatLayout');
 const sidebarCloseBtn = document.getElementById('sidebarCloseBtn');
 const sidebarOpenBtn  = document.getElementById('sidebarOpenBtn');
@@ -329,6 +331,16 @@ async function loadChatList() {
         if (res.status === 401) { clearSession(); showAuthOverlay(); return; }
         chatListData = await res.json();
         renderChatList();
+        const storedChatId = Number(localStorage.getItem('csc_active_chat'));
+        if (storedChatId && chatListData.some(c => c.id === storedChatId)) {
+            selectChat(storedChatId);
+        } else {
+            activeChatId = null;
+            localStorage.removeItem('csc_active_chat');
+            chatNoSelection?.classList.remove('hidden');
+            chatActive?.classList.add('hidden');
+            renderChatList();
+        }
     } catch (e) {
         console.error('Failed to load chats', e);
     }
@@ -355,21 +367,9 @@ function renderChatList() {
         });
     });
     chatListEl.querySelectorAll('.chat-list-item-del').forEach(btn => {
-        btn.addEventListener('click', async (e) => {
+        btn.addEventListener('click', (e) => {
             e.stopPropagation();
-            const id = Number(btn.dataset.id);
-            const chat = chatListData.find(c => c.id === id);
-            if (!confirm(`Delete "${chat?.title}"? This will clear all its history.`)) return;
-            try {
-                await fetch(`${API_BASE}/chats/${id}`, { method: 'DELETE', headers: authHeaders() });
-                chatListData = chatListData.filter(c => c.id !== id);
-                if (activeChatId === id) {
-                    activeChatId = null;
-                    chatNoSelection?.classList.remove('hidden');
-                    chatActive?.classList.add('hidden');
-                }
-                renderChatList();
-            } catch (e) { console.error('Failed to delete chat', e); }
+            openDeleteChatModal(Number(btn.dataset.id));
         });
     });
 }
@@ -378,11 +378,12 @@ function selectChat(chatId) {
     const chat = chatListData.find(c => c.id === chatId);
     if (!chat) return;
     activeChatId = chatId;
+    localStorage.setItem('csc_active_chat', String(chatId));
     renderChatList();
     chatNoSelection?.classList.add('hidden');
     chatActive?.classList.remove('hidden');
     if (chatTitleLabel) chatTitleLabel.textContent = chat.title;
-    // Clear messages area and reset to welcome
+
     if (chatMessages) {
         chatMessages.innerHTML = '';
         const welcome = document.createElement('div');
@@ -400,7 +401,7 @@ function selectChat(chatId) {
             <p>Ask about algorithms, machine learning, theory of computation, and more.</p>`;
         chatMessages.appendChild(welcome);
     }
-    // Load existing history from API
+
     loadChatHistory(chatId);
 }
 
@@ -409,15 +410,22 @@ async function loadChatHistory(chatId) {
         const res  = await fetch(`${API_BASE}/chats/${chatId}`, { headers: authHeaders() });
         const data = await res.json();
         if (data.history && data.history.length > 0) {
-            // Remove welcome
+
             const welcome = chatMessages?.querySelector('.chat-welcome');
             if (welcome) welcome.remove();
-            // Render history
+
             data.history.forEach(msg => {
                 if (msg.role === 'user') {
                     addChatMessage('user', escapeHtml(msg.content).replace(/\n/g, '<br>'));
                 } else {
-                    addChatMessage('assistant', renderMarkdown(msg.content));
+                    const sources = Array.isArray(msg.sources) ? msg.sources : [];
+                    const researchPaperId = sources.length && typeof sources[0].matching_score !== 'number' ? sources[0].paper_id : null;
+                    const html = renderMarkdown(linkifyPageRefs(msg.content, researchPaperId));
+                    const messageEl = addChatMessage('assistant', html);
+                    if (messageEl && sources.length > 0) {
+                        const sourcesEl = renderChatSources(sources);
+                        if (sourcesEl) messageEl.appendChild(sourcesEl);
+                    }
                 }
             });
         }
@@ -426,7 +434,64 @@ async function loadChatHistory(chatId) {
     }
 }
 
-// ─── New Chat Modal ───────────────────────────────────────────────────────────
+
+const deleteChatModal   = document.getElementById('deleteChatModal');
+const deleteChatMessage = document.getElementById('deleteChatMessage');
+const cancelDeleteChat  = document.getElementById('cancelDeleteChat');
+const confirmDeleteChat = document.getElementById('confirmDeleteChat');
+let pendingDeleteChatId = null;
+
+function openDeleteChatModal(chatId) {
+    const chat = chatListData.find(c => c.id === chatId);
+    if (!chat) return;
+    pendingDeleteChatId = chatId;
+    if (deleteChatMessage) {
+        deleteChatMessage.textContent = `Delete "${chat.title}"? This will clear all its history.`;
+    }
+    deleteChatModal?.classList.remove('hidden');
+    setTimeout(() => cancelDeleteChat?.focus(), 50);
+}
+
+function closeDeleteChatModal() {
+    deleteChatModal?.classList.add('hidden');
+    pendingDeleteChatId = null;
+}
+
+async function deleteChat(chatId) {
+    try {
+        const res = await fetch(`${API_BASE}/chats/${chatId}`, { method: 'DELETE', headers: authHeaders() });
+        if (res.status === 401) { clearSession(); showAuthOverlay(); return; }
+        chatListData = chatListData.filter(c => c.id !== chatId);
+        if (activeChatId === chatId) {
+            activeChatId = null;
+            localStorage.removeItem('csc_active_chat');
+            chatNoSelection?.classList.remove('hidden');
+            chatActive?.classList.add('hidden');
+        }
+        renderChatList();
+    } catch (e) {
+        console.error('Failed to delete chat', e);
+    }
+}
+
+cancelDeleteChat?.addEventListener('click', closeDeleteChatModal);
+deleteChatModal?.addEventListener('click', (e) => { if (e.target === deleteChatModal) closeDeleteChatModal(); });
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && deleteChatModal && !deleteChatModal.classList.contains('hidden')) {
+        closeDeleteChatModal();
+    }
+});
+
+confirmDeleteChat?.addEventListener('click', async () => {
+    if (!pendingDeleteChatId) return;
+    const chatId = pendingDeleteChatId;
+    if (confirmDeleteChat) confirmDeleteChat.disabled = true;
+    await deleteChat(chatId);
+    if (confirmDeleteChat) confirmDeleteChat.disabled = false;
+    closeDeleteChatModal();
+});
+
+
 function openNewChatModal() {
     if (newChatTitleEl) newChatTitleEl.value = '';
     newChatModal?.classList.remove('hidden');
@@ -463,25 +528,14 @@ document.getElementById('confirmNewChat')?.addEventListener('click', async () =>
     }
 });
 
-// ─── Delete Chat ──────────────────────────────────────────────────────────────
-document.getElementById('deleteChatBtn')?.addEventListener('click', async () => {
+
+document.getElementById('deleteChatBtn')?.addEventListener('click', () => {
     closeMenus();
     if (!activeChatId) return;
-    const chat = chatListData.find(c => c.id === activeChatId);
-    if (!confirm(`Delete "${chat?.title}"? This will clear all its history.`)) return;
-    try {
-        await fetch(`${API_BASE}/chats/${activeChatId}`, { method: 'DELETE', headers: authHeaders() });
-        chatListData = chatListData.filter(c => c.id !== activeChatId);
-        activeChatId = null;
-        renderChatList();
-        chatNoSelection?.classList.remove('hidden');
-        chatActive?.classList.add('hidden');
-    } catch (e) {
-        console.error('Failed to delete chat', e);
-    }
+    openDeleteChatModal(activeChatId);
 });
 
-// ─── Rename Chat ──────────────────────────────────────────────────────────────
+
 const renameChatModal  = document.getElementById('renameChatModal');
 const renameChatTitleEl = document.getElementById('renameChatTitle');
 
@@ -527,7 +581,7 @@ document.getElementById('confirmRenameChat')?.addEventListener('click', async ()
     }
 });
 
-// ─── Ingest Tab ───────────────────────────────────────────────────────────────
+
 let selectedFile = null;
 const dropZone     = document.getElementById('dropZone');
 const fileInput    = document.getElementById('fileInput');
@@ -701,7 +755,7 @@ async function pollIngestStatus(jobId) {
                 return data;
             }
             progressText.textContent = `Indexing... ${data.message || ''}`;
-        } catch { /* transient error, keep polling */ }
+        } catch {   }
         await new Promise(resolve => setTimeout(resolve, 1500));
     }
     return { status: 'failed', error: 'Timed out waiting for indexing to finish.' };
@@ -709,7 +763,7 @@ async function pollIngestStatus(jobId) {
 
 if (ingestBtn) ingestBtn.addEventListener('click', ingestFiles);
 
-// ─── Search Tab ───────────────────────────────────────────────────────────────
+
 const searchInput   = document.getElementById('searchInput');
 const searchBtn     = document.getElementById('searchBtn');
 const searchResults = document.getElementById('searchResults');
@@ -800,7 +854,7 @@ function renderSearchResults(results) {
     }).join('');
 }
 
-// ─── Chat (RAG) ───────────────────────────────────────────────────────────────
+
 const questionInput = document.getElementById('questionInput');
 const queryBtn      = document.getElementById('queryBtn');
 
@@ -822,7 +876,7 @@ function autoResizeTextarea(el) {
     el.style.height = Math.min(el.scrollHeight, 120) + 'px';
 }
 
-// Configure marked
+
 if (typeof marked !== 'undefined') {
     marked.setOptions({ gfm: true, breaks: true });
 }
@@ -921,7 +975,7 @@ function addChatMessage(role, content) {
     row.appendChild(bubble);
     msg.appendChild(row);
 
-    // Copy button for assistant messages
+
     if (role === 'assistant') {
         const copyBtn = document.createElement('button');
         copyBtn.className = 'chat-copy-btn';
@@ -985,7 +1039,7 @@ function addChatError(message) {
     updateScrollToBottom();
 }
 
-// ─── Scroll-to-bottom button ──────────────────────────────────────────────────
+
 const scrollToBottomBtn = document.getElementById('scrollToBottom');
 
 function updateScrollToBottom() {
@@ -1160,7 +1214,7 @@ if (queryBtn) {
     });
 }
 
-// ─── Utilities ─────────────────────────────────────────────────────────────────
+
 function formatFileSize(bytes) {
     if (bytes < 1024) return bytes + ' B';
     if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
@@ -1172,7 +1226,7 @@ function escapeHtml(text) {
     div.textContent = String(text ?? '');
     return div.innerHTML;
 }
-// ─── Judge Tab (blind chunking eval) ──────────────────────────────────────────
+
 let judgeRoundId = null;
 let judgeOrder = [];
 let judgeItemsByLabel = {};

@@ -55,18 +55,15 @@ ALL_RETRIEVERS = ("keyword", "semantic", "hybrid", "hybrid_rerank")
 KS = (1, 3, 5, 10)
 
 
-# --------------------------------------------------------------------------- #
-# Data
-# --------------------------------------------------------------------------- #
 
 @dataclass
 class Question:
     id: str
     question: str
     paper_id: str
-    gold: list  # merged, sorted [(start, end), ...]
+    gold: list
     gold_text: str = ""
-    alt_gold: dict = None  # {paper_id: [(start, end), ...]}
+    alt_gold: dict = None
 
     @property
     def gold_len(self) -> int:
@@ -127,9 +124,6 @@ def load_dataset(path: str) -> list[Question]:
     return questions
 
 
-# --------------------------------------------------------------------------- #
-# Interval maths and metrics
-# --------------------------------------------------------------------------- #
 
 def _merge(intervals) -> list:
     out: list = []
@@ -233,9 +227,6 @@ def paired_ci(a, b, n_boot: int = 2000, seed: int = 0):
     return float(d.mean()), float(lo), float(hi)
 
 
-# --------------------------------------------------------------------------- #
-# Retrieval
-# --------------------------------------------------------------------------- #
 
 def retrieve(retriever: str, question: str, qvec, index: str, depth: int) -> list[dict]:
     if retriever == "keyword":
@@ -258,10 +249,10 @@ def to_retrieved(hits: list[dict], use_parent: bool, index: str) -> list[Retriev
         text = h.get("text") or ""
         if use_parent and h.get("parent_span_start") is not None:
             s, e = h["parent_span_start"], h["parent_span_end"]
-            text = h.get("parent_text") or text  # parent_text is stored only when it differs from the leaf
+            text = h.get("parent_text") or text
         key = (h["paper_id"], s, e)
         if use_parent:
-            if key in seen:  # several leaves of one parent count once
+            if key in seen:
                 continue
             seen.add(key)
         out.append(Retrieved(
@@ -311,9 +302,6 @@ def dump_record(f, q: Question, variant: str, retriever: str, index: str, rs: li
     }, ensure_ascii=False) + "\n")
 
 
-# --------------------------------------------------------------------------- #
-# Reporting
-# --------------------------------------------------------------------------- #
 
 def _table(headers: list, rows: list) -> str:
     widths = [max(len(str(x)) for x in col) for col in zip(headers, *rows)]
@@ -347,9 +335,6 @@ def report(per: dict, variants: list, retrievers: list, budgets: list, baseline:
         print(_table(["variant"] + delta_cols, rows))
 
 
-# --------------------------------------------------------------------------- #
-# Main
-# --------------------------------------------------------------------------- #
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -385,7 +370,6 @@ def main() -> None:
     if args.limit:
         questions = questions[: args.limit]
 
-    # Compare every variant on the same questions: keep only papers present in every index.
     indexes = {s: f"{args.index_prefix}{s}" for s in strategies}
     present = None
     for s, idx in indexes.items():

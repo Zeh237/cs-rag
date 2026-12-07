@@ -54,11 +54,8 @@ _INDEX_MAPPING = {
             "span_end": {"type": "integer"},
             "strategy": {"type": "keyword"},
             "extraction_method": {"type": "keyword"},
-            # Section heading of the chunk's first word; crosses_section flags chunks that run past it.
             "heading": {"type": "keyword", "ignore_above": 1024},
             "crosses_section": {"type": "boolean"},
-            # Hierarchical chunking: 0 = leaf, 1 = parent. Leaves carry their parent's span and,
-            # when it differs from the leaf, its text (stored only, not searchable).
             "level": {"type": "integer"},
             "parent_span_start": {"type": "integer"},
             "parent_span_end": {"type": "integer"},
@@ -102,7 +99,6 @@ class ElasticsearchService:
             )
         else:
             self.client = Elasticsearch(settings.ES_HOST, **common)
-        # Number of times the reranker raised and the un-reranked order was returned instead.
         self.rerank_failures = 0
 
     def verify_connection(self) -> bool:
@@ -198,7 +194,6 @@ class ElasticsearchService:
         return {
             "bool": {
                 "filter": filters or [],
-                # Required explicitly: with a filter present, bool/should is otherwise optional.
                 "minimum_should_match": 1,
                 "should": [
                     {
@@ -288,7 +283,6 @@ class ElasticsearchService:
             try:
                 ranked = reranker_service.rerank(query, ranked)
             except Exception as exc:
-                # Not silent: an un-reranked run is a different system from a reranked one.
                 self.rerank_failures += 1
                 logger.warning("Reranker failed (%s); returning RRF order (failure #%d)", exc, self.rerank_failures)
 
@@ -360,8 +354,6 @@ class ElasticsearchService:
             response = self.client.mget(index=target, body={"ids": target_ids})
             chunks = [doc["_source"] for doc in response.get("docs", []) if doc.get("found")]
             chunks.sort(key=lambda c: self._parse_chunk_id(c.get("chunk_id", ""))[1] or 0)
-            # In an index holding hierarchical parents and leaves, neighbours of a leaf include
-            # parents; keep only chunks of the same level as the requested one.
             anchor = next((c for c in chunks if c.get("chunk_id") == chunk_id), None)
             if anchor is not None:
                 level = anchor.get("level", 0)

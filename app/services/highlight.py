@@ -23,7 +23,6 @@ def align_tokens(chunk_keys: list[str], page_keys: list[str]) -> list[int]:
     if not blocks:
         return []
 
-    # Group matching blocks into contiguous or near-contiguous clusters in page_keys
     clusters: list[list] = []
     max_gap = max(25, int(len(chunk_keys) * 0.4))
 
@@ -42,7 +41,6 @@ def align_tokens(chunk_keys: list[str], page_keys: list[str]) -> list[int]:
     if current_cluster:
         clusters.append(current_cluster)
 
-    # Pick the cluster with the maximum total matching tokens
     best_cluster = max(clusters, key=lambda cl: sum(b.size for b in cl))
 
     matched = []
@@ -56,12 +54,10 @@ def merge_rects(rects) -> list[list[float]]:
         return []
 
     float_rects = [[float(v) for v in r] for r in rects]
-    # Filter out invalid / zero area rects
     valid_rects = [r for r in float_rects if r[2] > r[0] and r[3] > r[1]]
     if not valid_rects:
         return []
 
-    # Sort by top y coordinate, then left x coordinate
     valid_rects.sort(key=lambda r: (r[1], r[0]))
 
     lines: list[list[list[float]]] = []

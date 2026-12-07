@@ -13,7 +13,7 @@
 </head>
 <body>
 
-<!-- ═══════════════════════════════════════════════════════════ AUTH OVERLAY -->
+
 <div class="auth-overlay" id="authOverlay">
     <div class="auth-card" id="authCard">
 
@@ -86,7 +86,7 @@
     </div>
 </div>
 
-<!-- ═══════════════════════════════════════════════════════════ MAIN APP -->
+
 <div class="app hidden" id="appShell">
     <header class="topbar">
         <div class="brand">
@@ -121,7 +121,7 @@
     </header>
 
     <main class="main">
-        <!-- ── Ingest ───────────────────────────────────────────────── -->
+
         <section id="ingest-tab" class="tab-content">
             <div class="card">
                 <h2>Upload Documents</h2>
@@ -189,7 +189,7 @@
             </div>
         </section>
 
-        <!-- ── Search ──────────────────────────────────────────────── -->
+
         <section id="search-tab" class="tab-content">
             <div class="card">
                 <h2>Search Notes</h2>
@@ -225,7 +225,7 @@
             </div>
         </section>
 
-        <!-- ── Chat (Query) ────────────────────────────────────────── -->
+
         <section id="query-tab" class="tab-content active">
             <div class="chat-layout" id="chatLayout">
 
@@ -344,7 +344,7 @@
             </div>
         </section>
 
-        <!-- ── Judge (blind chunking eval) ─────────────────────────────── -->
+
         <section id="judge-tab" class="tab-content">
             <div class="card">
                 <h2>Blind Chunking Judge</h2>
@@ -383,7 +383,7 @@
     </main>
 </div>
 
-<!-- New Chat Modal -->
+
 <div class="modal-backdrop hidden" id="newChatModal">
     <div class="modal-card">
         <h3>New Chat</h3>
@@ -398,7 +398,7 @@
     </div>
 </div>
 
-<!-- Rename Chat Modal -->
+
 <div class="modal-backdrop hidden" id="renameChatModal">
     <div class="modal-card">
         <h3>Rename Chat</h3>
@@ -409,6 +409,18 @@
         <div class="modal-actions">
             <button class="btn btn-secondary" id="cancelRenameChat">Cancel</button>
             <button class="btn btn-primary" id="confirmRenameChat">Save</button>
+        </div>
+    </div>
+</div>
+
+
+<div class="modal-backdrop hidden" id="deleteChatModal">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="deleteChatTitle">
+        <h3 id="deleteChatTitle">Delete chat</h3>
+        <p class="modal-text" id="deleteChatMessage">This will permanently delete this chat and all its messages.</p>
+        <div class="modal-actions">
+            <button class="btn btn-secondary" id="cancelDeleteChat">Cancel</button>
+            <button class="btn btn-danger" id="confirmDeleteChat">Delete</button>
         </div>
     </div>
 </div>

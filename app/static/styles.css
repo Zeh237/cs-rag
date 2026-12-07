@@ -1,6 +1,6 @@
-/* ─────────────────────────────────────────────────────────────
-   CS Notes — minimal white / black theme
-   ───────────────────────────────────────────────────────────── */
+
+
+
 
 :root {
     --bg: #ffffff;
@@ -41,7 +41,7 @@ button, input, textarea, select { font-family: inherit; }
 
 .hidden { display: none !important; }
 
-/* ── App shell ───────────────────────────────────────────────── */
+
 
 .app {
     height: 100vh;
@@ -73,7 +73,7 @@ button, input, textarea, select { font-family: inherit; }
     overflow: hidden;
 }
 
-/* ── Top bar ─────────────────────────────────────────────────── */
+
 
 .topbar {
     flex: 0 0 56px;
@@ -123,7 +123,7 @@ button, input, textarea, select { font-family: inherit; }
     background: var(--border-strong);
 }
 
-/* ── Menus ───────────────────────────────────────────────────── */
+
 
 .menu-wrap { position: relative; }
 
@@ -199,7 +199,7 @@ button, input, textarea, select { font-family: inherit; }
     color: var(--muted);
 }
 
-/* ── Cards / generic page content ───────────────────────────── */
+
 
 .card {
     max-width: 820px;
@@ -224,7 +224,7 @@ button, input, textarea, select { font-family: inherit; }
     color: var(--muted);
 }
 
-/* ── Buttons ─────────────────────────────────────────────────── */
+
 
 .btn {
     display: inline-flex;
@@ -260,7 +260,16 @@ button, input, textarea, select { font-family: inherit; }
 
 .btn-secondary:hover { background: var(--hover); }
 
-/* ── Inputs ──────────────────────────────────────────────────── */
+.btn-danger {
+    background: var(--danger);
+    color: #ffffff;
+}
+
+.btn-danger:hover:not(:disabled) { opacity: 0.9; }
+.btn-danger:active:not(:disabled) { transform: translateY(1px); }
+.btn-danger:disabled { opacity: 0.32; cursor: not-allowed; }
+
+
 
 input[type="text"],
 input[type="url"],
@@ -298,7 +307,7 @@ textarea:focus {
 
 .judge-select { flex: 0 0 auto; }
 
-/* ── Search options ──────────────────────────────────────────── */
+
 
 .search-options {
     display: flex;
@@ -329,7 +338,7 @@ textarea:focus {
     border-color: var(--accent);
 }
 
-/* ── Drop zone / ingest ──────────────────────────────────────── */
+
 
 .drop-zone {
     border: 1.5px dashed var(--border-strong);
@@ -467,7 +476,7 @@ textarea:focus {
     margin-top: 20px;
 }
 
-/* ── Results / sources ───────────────────────────────────────── */
+
 
 .result {
     margin-top: 14px;
@@ -562,7 +571,7 @@ textarea:focus {
 
 .error { color: var(--danger); font-size: 14px; }
 
-/* ── Chat layout ─────────────────────────────────────────────── */
+
 
 .chat-layout {
     display: flex;
@@ -650,7 +659,7 @@ textarea:focus {
     overflow-y: auto;
 }
 
-/* ── Chat list item with delete ──────────────────────────────── */
+
 
 .chat-list-item {
     padding: 9px 10px;
@@ -762,7 +771,7 @@ textarea:focus {
 
 .chat-header-right { display: flex; align-items: center; gap: 8px; }
 
-/* ── Chat messages ───────────────────────────────────────────── */
+
 
 .chat-messages {
     flex: 1;
@@ -910,7 +919,7 @@ textarea:focus {
     animation: blink 1s steps(2) infinite;
 }
 
-/* ── Chat sources ────────────────────────────────────────────── */
+
 
 .chat-sources { margin-top: 8px; }
 
@@ -964,7 +973,7 @@ textarea:focus {
     font-variant-numeric: tabular-nums;
 }
 
-/* ── Chat copy button ────────────────────────────────────────── */
+
 
 .chat-copy-btn {
     display: none;
@@ -987,7 +996,7 @@ textarea:focus {
 
 .chat-message.assistant:hover .chat-copy-btn { display: grid; }
 
-/* ── Scroll to bottom button ─────────────────────────────────── */
+
 
 .scroll-to-bottom {
     position: absolute;
@@ -1010,7 +1019,7 @@ textarea:focus {
 .scroll-to-bottom:hover { background: var(--hover); }
 .scroll-to-bottom svg { width: 18px; height: 18px; }
 
-/* Make chat-active position:relative for the absolute scroll btn */
+
 .chat-active { position: relative; }
 
 .chat-input-area {
@@ -1141,7 +1150,7 @@ textarea:focus {
 .chat-send-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 .chat-send-btn svg { width: 16px; height: 16px; }
 
-/* ── Prose (markdown answers) ────────────────────────────────── */
+
 
 .prose {
     color: var(--fg);
@@ -1238,7 +1247,7 @@ textarea:focus {
 
 .math-error { color: var(--danger); }
 
-/* ── Auth ────────────────────────────────────────────────────── */
+
 
 .auth-overlay {
     position: fixed;
@@ -1376,7 +1385,7 @@ textarea:focus {
     cursor: pointer;
 }
 
-/* ── Modal ───────────────────────────────────────────────────── */
+
 
 .modal-backdrop {
     position: fixed;
@@ -1400,6 +1409,13 @@ textarea:focus {
 
 .modal-card h3 { margin: 0; font-size: 18px; font-weight: 600; }
 
+.modal-text {
+    margin: 10px 0 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--muted);
+}
+
 .modal-actions {
     display: flex;
     justify-content: flex-end;
@@ -1407,7 +1423,7 @@ textarea:focus {
     margin-top: 20px;
 }
 
-/* ── Judge ───────────────────────────────────────────────────── */
+
 
 .judge-status { margin: 10px 0; font-size: 13px; color: var(--muted); }
 
@@ -1494,7 +1510,7 @@ textarea:focus {
     color: var(--faint);
 }
 
-/* ── Animations ──────────────────────────────────────────────── */
+
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -1503,7 +1519,7 @@ textarea:focus {
     40% { opacity: 1; }
 }
 
-/* ── Responsive ──────────────────────────────────────────────── */
+
 
 @media (max-width: 820px) {
     .card { margin: 20px 16px; padding: 22px; }

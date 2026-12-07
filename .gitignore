@@ -13,3 +13,4 @@ __pycache__/
 /eval/*.cache.json
 /eval/*_queries.csv
 .pytest_cache/
+/thesis

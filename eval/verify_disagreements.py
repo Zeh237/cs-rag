@@ -135,7 +135,6 @@ def cluster_candidate_passages(candidates: list[dict], min_overlap_ratio: float 
     clusters: list[PassageCluster] = []
 
     for (qid, paper_id), items in by_target.items():
-        # Sort by span start
         items.sort(key=lambda x: x["span"][0])
         current_group = []
 
@@ -144,13 +143,11 @@ def cluster_candidate_passages(candidates: list[dict], min_overlap_ratio: float 
             if not current_group:
                 current_group.append(item)
             else:
-                # Check overlap with existing cluster members
                 overlaps = False
                 for existing in current_group:
                     es, ee = existing["span"]
                     inter = max(0, min(e, ee) - max(s, es))
                     denom = min(e - s, ee - es)
-                    # Either they physically overlap or have a moderate intersection ratio
                     if inter > 0 and (inter / denom >= min_overlap_ratio or max(s, es) < min(e, ee)):
                         overlaps = True
                         break
@@ -171,7 +168,6 @@ def _build_cluster(qid: str, paper_id: str, items: list[dict]) -> PassageCluster
     spans = [x["span"] for x in items]
     min_s = min(s[0] for s in spans)
     max_e = max(s[1] for s in spans)
-    # Pick representative text: select candidate with the longest text (most complete context)
     best_item = max(items, key=lambda x: len(x.get("text") or ""))
     representative_text = best_item.get("text") or ""
     return PassageCluster(
@@ -227,11 +223,9 @@ async def main_async(args):
         print(f"Error: Dataset file not found: {dataset_path}")
         sys.exit(1)
 
-    # 1. Load dataset map
     dataset_map = load_dataset_map(dataset_path)
     print(f"Loaded {len(dataset_map)} questions from {dataset_path.name}")
 
-    # 2. Load candidates from disagreements
     candidates = []
     seen = set()
     for line in disagreements_path.read_text(encoding="utf-8").splitlines():
@@ -255,12 +249,10 @@ async def main_async(args):
         print("Nothing to verify.")
         return
 
-    # 3. Cluster overlapping candidate passages
     clusters = cluster_candidate_passages(candidates)
     reduction = (1.0 - len(clusters) / len(candidates)) * 100 if candidates else 0
     print(f"-> Clustered into {len(clusters)} distinct alternative passage(s) (reduced duplicate requests by {reduction:.1f}%).")
 
-    # 4. Verify each distinct cluster with LLM
     cache = VerifyCache(cache_path)
     judge_info = llm_service.resolve_judge(base_url=args.judge_base_url, model=args.judge_model)
     model_name = judge_info["model"]
@@ -306,7 +298,6 @@ async def main_async(args):
     completed = await asyncio.gather(*tasks, return_exceptions=False)
     results = [r for r in completed if r is not None]
 
-    # 5. Group verified passages
     accepted_same_paper: dict[str, list[tuple[int, int]]] = defaultdict(list)
     accepted_diff_paper: dict[str, list[dict]] = defaultdict(list)
     accepted_log = []
@@ -360,7 +351,6 @@ async def main_async(args):
     print(f"  - Cross-paper alternative passages: {sum(len(v) for v in accepted_diff_paper.values())} across {len(accepted_diff_paper)} questions")
     print(f"Rejected: {len(results) - len(accepted_log)}")
 
-    # Write log of accepted alternatives
     if accepted_log:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         with open(log_path, "w", encoding="utf-8") as f:
@@ -368,7 +358,6 @@ async def main_async(args):
                 f.write(json.dumps(item, ensure_ascii=False) + "\n")
         print(f"Detailed verified log saved to: {log_path}")
 
-    # 6. Apply updates to dataset
     if not accepted_log:
         print("No candidates passed verification. Dataset remains unchanged.")
         return
@@ -392,7 +381,6 @@ async def main_async(args):
                     print(f"     Reason: {d['reason']}")
         return
 
-    # Update dataset in place with backup
     updated_count = 0
     raw_lines = dataset_path.read_text(encoding="utf-8").splitlines()
     new_lines = []

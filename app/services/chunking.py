@@ -63,7 +63,6 @@ from app.services.page_cleaner import clean_markdown
 
 logger = logging.getLogger(__name__)
 
-# Count of silent-fallback events, e.g. {"semantic->recursive": 2}.
 FALLBACK_COUNTS: Counter = Counter()
 
 _PAGE_RE = re.compile(r"^\[\[PAGE (\d+)\]\]$")
@@ -72,8 +71,8 @@ _MD_LINK_TOKEN_RE = re.compile(r"\[[^\]]*\]\([^)]*\)")
 _MD_EMPH_RE = re.compile(r"[*_~]+")
 
 _SENT_END_RE = re.compile(r"[.!?][\"')\]]*$")
-_INITIALS_RE = re.compile(r"(?:[a-z]\.)+")  # "J.", "e.g.", "i.e.", "u.s."
-_LIST_MARKER_RE = re.compile(r"\d{1,2}\.")  # "1.", "12."
+_INITIALS_RE = re.compile(r"(?:[a-z]\.)+")
+_LIST_MARKER_RE = re.compile(r"\d{1,2}\.")
 _ABBREVIATIONS = frozenset(
     {
         "etc.", "vs.", "fig.", "figs.", "eq.", "eqs.", "sec.", "ch.", "cf.",
@@ -95,17 +94,14 @@ STRATEGY_MAP = {
     "paragraph": "document",
 }
 
-_EMBED_BATCH_SIZE = 4          # small batches keep MPS/GPU memory bounded
-_MIN_FRAC = 1 / 3              # chunks/sections below target*this get merged
-_PARA_BREAK_FRAC = 0.5         # only cut back to a paragraph start if chunk >= target*this
-_TAIL_FRAC = 0.25              # a final chunk adding < target*this new words is absorbed
-_SEM_MAX_FRAC = 1.5            # semantic segments above target*this get re-split
+_EMBED_BATCH_SIZE = 4
+_MIN_FRAC = 1 / 3
+_PARA_BREAK_FRAC = 0.5
+_TAIL_FRAC = 0.25
+_SEM_MAX_FRAC = 1.5
 _SEM_BREAKPOINT_PERCENTILE = 90
 
 
-# --------------------------------------------------------------------------- #
-# Data model
-# --------------------------------------------------------------------------- #
 
 @dataclass
 class Paragraph:
@@ -131,10 +127,7 @@ class Chunk:
     heading: str = ""
     page_start: int | None = None
     page_end: int | None = None
-    # True when the span runs across a section boundary; ``heading`` is then
-    # the heading of the section where the chunk starts.
     crosses_section: bool = False
-    # Hierarchical only: 0 = leaf, 1 = parent. Leaves carry their parent's span.
     level: int = 0
     parent_span_start: int | None = None
     parent_span_end: int | None = None
@@ -146,9 +139,6 @@ class _Unit(NamedTuple):
     sec: int
 
 
-# --------------------------------------------------------------------------- #
-# Parsing
-# --------------------------------------------------------------------------- #
 
 def _is_noise_line(line: str) -> bool:
     stripped = line.strip()
@@ -225,9 +215,6 @@ def merge_text(words: list[str], start: int, end: int, heading: str) -> str:
     return body
 
 
-# --------------------------------------------------------------------------- #
-# Sentence units
-# --------------------------------------------------------------------------- #
 
 def _is_sentence_end(word: str) -> bool:
     if not _SENT_END_RE.search(word):
@@ -263,9 +250,6 @@ def _sentence_units(doc: ParsedDoc, target: int) -> list[_Unit]:
     return units
 
 
-# --------------------------------------------------------------------------- #
-# Packing
-# --------------------------------------------------------------------------- #
 
 def _pack_units(
     units: list[_Unit],
@@ -287,7 +271,7 @@ def _pack_units(
     i = 0
     prev_end = 0
     while i < n:
-        must = max(i, prev_end) + 1  # include at least one unit not in the previous chunk
+        must = max(i, prev_end) + 1
         j, total = i, 0
         while j < n and (j < must or total + sizes[j] <= target):
             total += sizes[j]
@@ -313,7 +297,6 @@ def _pack_units(
             carried += sizes[k]
         i = k
 
-    # Absorb a final chunk that adds only a few new words.
     if len(ranges) >= 2 and ranges[-1][1] == n:
         prev_hi = ranges[-2][1]
         if sum(sizes[prev_hi:n]) < _TAIL_FRAC * target:
@@ -368,9 +351,6 @@ def _ranges_to_chunks(units: list[_Unit], ranges: list[tuple[int, int]]) -> list
     return [Chunk(units[lo].start, units[hi - 1].end) for lo, hi in ranges]
 
 
-# --------------------------------------------------------------------------- #
-# Finalisation (heading, pages, text)
-# --------------------------------------------------------------------------- #
 
 def _finalize(doc: ParsedDoc, chunks: list[Chunk], prepend_heading: bool) -> list[Chunk]:
     sec_starts = [s.paragraphs[0].start for s in doc.sections]
@@ -392,9 +372,6 @@ def _finalize(doc: ParsedDoc, chunks: list[Chunk], prepend_heading: bool) -> lis
     return chunks
 
 
-# --------------------------------------------------------------------------- #
-# Strategies
-# --------------------------------------------------------------------------- #
 
 def _chunk_fixed(doc: ParsedDoc, target: int, overlap: int) -> list[Chunk]:
     """Sliding word window with overlap. Ignores paragraphs, sentences and sections."""
@@ -442,7 +419,7 @@ def _semantic_segments(doc: ParsedDoc, units: list[_Unit]) -> list[tuple[int, in
     emb = emb / np.clip(np.linalg.norm(emb, axis=1, keepdims=True), 1e-9, None)
 
     dist = 1.0 - np.sum(emb[:-1] * emb[1:], axis=1)
-    if n >= 3:  # light smoothing so one odd sentence is not a topic shift
+    if n >= 3:
         dist = np.convolve(np.pad(dist, (1, 1), mode="edge"), np.ones(3) / 3, mode="valid")
 
     same_section = np.array([units[i].sec == units[i + 1].sec for i in range(n - 1)])
@@ -508,7 +485,6 @@ def _chunk_hierarchical(doc: ParsedDoc, target: int, overlap: int, levels: str =
             kids = _pack_block(units, pa, pb, target, overlap)
 
             if len(kids) == 1 and (units[kids[0][0]].start, units[kids[0][1] - 1].end) == (ps, pe):
-                # Parent and child are identical: keep one leaf.
                 chunks.append(Chunk(ps, pe, parent_span_start=ps, parent_span_end=pe))
                 continue
 
@@ -521,9 +497,6 @@ def _chunk_hierarchical(doc: ParsedDoc, target: int, overlap: int, levels: str =
     return chunks
 
 
-# --------------------------------------------------------------------------- #
-# Public API
-# --------------------------------------------------------------------------- #
 
 def chunk_document(
     doc: ParsedDoc,
@@ -567,7 +540,7 @@ def chunk_document(
         chunks = _chunk_semantic(doc, target, overlap, strict=strict)
     elif strategy == "document":
         chunks = _chunk_document_based(doc, target, overlap)
-    else:  # hierarchical
+    else:
         chunks = _chunk_hierarchical(doc, target, overlap, hierarchical_levels)
 
     return _finalize(doc, chunks, prepend_heading)

@@ -44,9 +44,6 @@ from app.services.llm import JUDGE_PROMPT_VERSION, VisionQuotaExhausted, llm_ser
 VERDICT_SCORE = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}
 
 
-# --------------------------------------------------------------------------- #
-# Small utilities
-# --------------------------------------------------------------------------- #
 
 def _key(*parts) -> str:
     return hashlib.sha1(json.dumps(parts, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
@@ -119,7 +116,6 @@ def check_span_relevance(chunk_paper: str, start: int, end: int, q_rec: dict, mi
     if size <= 0:
         return False
 
-    # 1. Primary paper check (including multiple merged gold_spans)
     orig_paper = q_rec.get("paper_id")
     if chunk_paper == orig_paper:
         spans = q_rec.get("gold_spans")
@@ -133,7 +129,6 @@ def check_span_relevance(chunk_paper: str, start: int, end: int, q_rec: dict, mi
             if denom > 0 and _inter_len([(start, end)], merged) / denom >= min_overlap:
                 return True
 
-    # 2. Cross-paper verified alternatives check
     for alt in q_rec.get("alt_gold_answers") or []:
         if alt.get("paper_id") == chunk_paper and alt.get("span"):
             alt_s, alt_e = alt["span"]
@@ -239,9 +234,6 @@ def _words(records_pairs: dict) -> int:
     return sum(len((q + " " + t).split()) for q, t, *_ in records_pairs.values())
 
 
-# --------------------------------------------------------------------------- #
-# Mode: chunks
-# --------------------------------------------------------------------------- #
 
 def chunk_key(model: str, question: str, text: str, reference: str | None) -> str:
     return _key("chunk", JUDGE_PROMPT_VERSION, model, question, text, reference or "")
@@ -302,7 +294,6 @@ async def mode_chunks(args, records, cache, model, api_key) -> None:
     if errors:
         print(f"  judge errors: {dict(errors)}")
 
-    # Per-record verdicts; a record is complete only if every judged slot has a verdict.
     complete, rows = [], []
     for r in records:
         verdicts = []
@@ -327,7 +318,6 @@ async def mode_chunks(args, records, cache, model, api_key) -> None:
     report_tables(rows, cols, delta_cols, args, title="judged retrieval (j = judge: 'answers', jl = answers or "
                                                       "partial, s = span label)")
 
-    # Agreement between the judge and the span labels, over unique (question, passage) pairs.
     seen: dict = {}
     for r, verdicts in complete:
         for rank, (x, v) in enumerate(zip(r["results"][:k], verdicts), 1):
@@ -371,9 +361,6 @@ async def mode_chunks(args, records, cache, model, api_key) -> None:
     write_csv(args.out, rows)
 
 
-# --------------------------------------------------------------------------- #
-# Mode: answers
-# --------------------------------------------------------------------------- #
 
 def build_context(rec: dict, budget: int) -> tuple[list[dict], bool]:
     """Leading results that fit in ``budget`` words, and whether --dump-k may have cut the list short."""
@@ -416,7 +403,6 @@ async def mode_answers(args, records, cache, model, api_key) -> None:
     print(f"{len(plans)} records, {len(set(p[3] for p in plans))} unique contexts, "
           f"{len(gen_pending)} answers to generate with {gen_model}")
 
-    # The judge calls can only be counted once the answers exist; estimate for dry runs.
     est_judge = len(set(p[3] for p in plans))
     if args.dry_run:
         print(f"Up to {est_judge} answer-judge calls would follow.")
@@ -482,18 +468,15 @@ async def mode_answers(args, records, cache, model, api_key) -> None:
     write_csv(args.out, rows)
 
 
-# --------------------------------------------------------------------------- #
-# Reporting
-# --------------------------------------------------------------------------- #
 
 def report_tables(rows: list[dict], cols: list[str], delta_cols: list[str], args, title: str) -> None:
-    by = defaultdict(lambda: defaultdict(dict))  # retriever -> variant -> qid -> metrics
+    by = defaultdict(lambda: defaultdict(dict))
     order = list(dict.fromkeys(r["variant"] for r in rows))
     for r in rows:
         by[r["retriever"]][r["variant"]][r["qid"]] = r
     for retriever, per_variant in by.items():
         variants = [v for v in order if v in per_variant]
-        qids = set.intersection(*(set(per_variant[v]) for v in variants))  # same questions for every variant
+        qids = set.intersection(*(set(per_variant[v]) for v in variants))
         dropped = max(len(per_variant[v]) for v in variants) - len(qids)
         qids = sorted(qids)
         print(f"\n=== {title}; retriever: {retriever} (n={len(qids)} questions"
@@ -524,9 +507,6 @@ def write_csv(path: str | None, rows: list[dict]) -> None:
         print(f"\nPer-question results written to {path}")
 
 
-# --------------------------------------------------------------------------- #
-# Main
-# --------------------------------------------------------------------------- #
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

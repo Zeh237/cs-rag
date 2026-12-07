@@ -92,7 +92,6 @@ def _load_vlm_markdown(pdf_path: Path) -> str | None:
     for candidate_dir in [Path(settings.NOTES_DIR) / "vision_markdown", Path("csc_notes/vision_markdown")]:
         if candidate_dir.is_dir():
             for f in sorted(candidate_dir.glob("*.md")):
-                # Exact id match: "lecture1" must not match "lecture10_<hash>.md".
                 if _vision_doc_id(f) == pdf_path.stem:
                     try:
                         return f.read_text(encoding="utf-8")
@@ -343,7 +342,6 @@ def build_actions(
     extraction_method = _normalise_extraction(extraction_method)
     span_strategy = strategy in CHUNK_STRATEGIES
 
-    # Fail before any expensive work if the strategy cannot be applied to some files.
     if span_strategy:
         unsupported = [f.name for f in document_files if not _supports_spans(f, extraction_method)]
         if unsupported:
@@ -356,7 +354,6 @@ def build_actions(
 
     cfg_tag = _config_tag(strategy, chunk_size, overlap, extraction_method, prepend_heading, hierarchical_levels)
 
-    # --- Phase 1: collect all chunks (no embeddings yet) ---
     pre_actions: list[dict] = []
     span_chunks: list[dict] = []
     extraction_mismatch = 0
@@ -402,7 +399,6 @@ def build_actions(
                 "highlight_boxes": chunk.get("highlight_boxes", {}),
                 "source_url": meta.get("url") or "",
                 "local_pdf": local_pdf,
-                # placeholder — filled in Phase 2
                 "vector_embedding": None,
             }
             if span_strategy:
@@ -419,7 +415,6 @@ def build_actions(
                         source["parent_text"] = chunk["parent_text"]
                 span_chunks.append(chunk)
 
-            # Record the method that actually produced the text, not the one requested.
             used = chunk.get("extraction_method_used")
             if used:
                 source["extraction_method"] = used
@@ -437,7 +432,6 @@ def build_actions(
     if not pre_actions:
         return []
 
-    # --- Phase 2: batch-embed all texts (memory-friendly) ---
     all_texts = [a["_source"]["text"] for a in pre_actions]
     print(f"  Embedding {len(all_texts)} chunks (batch_size={embedding_batch_size}) ...")
     all_embeddings = embedding_service.get_document_embeddings_batch(

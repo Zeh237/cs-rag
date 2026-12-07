@@ -14,7 +14,6 @@ _bearer = HTTPBearer()
 
 class AuthService:
     def hash_password(self, plain: str) -> str:
-        # Convert string to bytes before hashing
         pwd_bytes = plain.encode("utf-8")
         salt = bcrypt.gensalt()
         return bcrypt.hashpw(pwd_bytes, salt).decode("utf-8")

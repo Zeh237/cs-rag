@@ -42,7 +42,7 @@ async def get_one(
         title=chat.title,
         created_at=chat.created_at.isoformat(),
         updated_at=chat.updated_at.isoformat(),
-        history=await message_service.get_history(chat_id, db),
+        history=await message_service.get_history(chat_id, db, include_sources=True),
     )
 
 

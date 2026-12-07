@@ -87,7 +87,6 @@ class PdfService:
             page_end = int(source.get("page_end") or page_start)
 
             matches = 0
-            # 1. Use pre-computed highlight_boxes if stored in ES
             highlight_boxes = source.get("highlight_boxes")
             if highlight_boxes and isinstance(highlight_boxes, dict):
                 for page_str, rects in highlight_boxes.items():
@@ -103,7 +102,6 @@ class PdfService:
                     except (ValueError, TypeError):
                         continue
 
-            # 2. Fallback: compute highlight boxes strictly on the chunk's pages [page_start..page_end]
             if matches == 0:
                 chunk_text = source.get("text", "")
                 target_pages = list(range(max(1, page_start), min(len(doc), page_end) + 1))
@@ -121,7 +119,6 @@ class PdfService:
                     except (ValueError, TypeError):
                         continue
 
-            # 3. Secondary fallback: phrase search strictly on target page range
             if matches == 0:
                 target_range = range(max(0, page_start - 1), min(len(doc), page_end))
                 matches = self._highlight_by_search(doc, source["text"], target_range)

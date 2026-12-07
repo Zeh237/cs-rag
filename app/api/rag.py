@@ -72,11 +72,23 @@ def _build_toc(paper_id: str, max_entries: int = 150) -> str:
     return "\n".join(lines)
 
 
-def _research_callbacks(paper_id: str, evidence_pages: set[int] | None = None) -> dict:
+def _research_callbacks(
+    paper_id: str,
+    evidence_pages: set[int] | None = None,
+    evidence_chunks: dict[int, str] | None = None,
+) -> dict:
     async def search_doc(query: str) -> str:
         results = es_service.search_pages(paper_id, query, limit=12)
-        if evidence_pages is not None:
-            evidence_pages.update(result["page"] for result in results if result.get("page") is not None)
+        for result in results:
+            page = result.get("page")
+            if page is None:
+                continue
+            if evidence_pages is not None:
+                evidence_pages.add(page)
+            if evidence_chunks is not None and page not in evidence_chunks:
+                chunk_id = result.get("chunk_id")
+                if chunk_id:
+                    evidence_chunks[page] = chunk_id
         return json.dumps(results, ensure_ascii=False)
 
     async def toc() -> str:
@@ -88,9 +100,15 @@ def _research_callbacks(paper_id: str, evidence_pages: set[int] | None = None) -
     return {"search_document": search_doc, "get_toc": toc, "read_pages": read_pages}
 
 
-def _research_sources(paper_id: str, title: str, pages: set[int]) -> list[dict]:
-    return [
-        {
+def _research_sources(
+    paper_id: str,
+    title: str,
+    pages: set[int],
+    chunks: dict[int, str] | None = None,
+) -> list[dict]:
+    sources = []
+    for page in sorted(pages):
+        source = {
             "paper_id": paper_id,
             "title": title,
             "page_number": page,
@@ -98,17 +116,23 @@ def _research_sources(paper_id: str, title: str, pages: set[int]) -> list[dict]:
             "page_end": page,
             "local_pdf": bool(pdf_service.has_local_pdf(paper_id)),
         }
-        for page in sorted(pages)
-    ]
+        if chunks and page in chunks:
+            source["anchor_chunk_id"] = chunks[page]
+        sources.append(source)
+    return sources
+
+
+def _seed_page_numbers(hit: dict) -> list[int]:
+    page_start, page_end = _page_fields(hit)
+    window = settings.RESEARCH_SEED_WINDOW
+    return list(range(max(1, page_start - window), page_end + window + 1))
 
 
 def _research_seed(hit: dict) -> list[dict] | None:
     """Render the top hit's page range (plus neighbors) as images for the vision model."""
     if not pdf_service.has_local_pdf(hit["paper_id"]):
         return None
-    page_start, page_end = _page_fields(hit)
-    window = settings.RESEARCH_SEED_WINDOW
-    seed_pages = list(range(max(1, page_start - window), page_end + window + 1))
+    seed_pages = _seed_page_numbers(hit)
     seed_images = pdf_service.render_page_images(hit["paper_id"], seed_pages, dpi=settings.RESEARCH_DPI)
     return seed_images if seed_images else None
 
@@ -252,9 +276,9 @@ def _retrieve(search_query: str, limit: int) -> list[dict]:
     return _group_by_document(candidates, limit)
 
 
-async def _save_assistant(chat_id: int, content: str) -> None:
+async def _save_assistant(chat_id: int, content: str, sources: list[dict] | None = None) -> None:
     try:
-        await message_service.add_message_standalone(chat_id, "assistant", content)
+        await message_service.add_message_standalone(chat_id, "assistant", content, sources=sources)
     except Exception as exc:
         logger.warning("Failed to persist assistant message for chat %s: %s", chat_id, exc)
 
@@ -274,14 +298,21 @@ async def ask_rag(
             hit = _top_research_hit(search_query)
             seed_images = _research_seed(hit) if hit else None
             if seed_images:
-                evidence_pages: set[int] = set()
+                seed_pages = {entry["page"] for entry in seed_images if entry.get("page") is not None}
+                page_start, page_end = _page_fields(hit)
+                evidence_pages: set[int] = set(seed_pages)
+                evidence_chunks: dict[int, str] = {
+                    page: hit["chunk_id"]
+                    for page in seed_pages
+                    if page_start <= page <= page_end
+                }
                 answer = ""
                 async for chunk in llm_service.stream_research_response(
                     q,
                     paper_id=hit["paper_id"],
                     title=hit["title"],
                     seed_images=seed_images,
-                    callbacks=_research_callbacks(hit["paper_id"], evidence_pages),
+                    callbacks=_research_callbacks(hit["paper_id"], evidence_pages, evidence_chunks),
                     toc_hint=_build_toc(hit["paper_id"]),
                     max_pages=settings.RESEARCH_MAX_PAGES,
                     evidence_pages=evidence_pages,
@@ -292,7 +323,12 @@ async def ask_rag(
                     question=q,
                     answer=_linkify_page_refs(answer, hit["paper_id"]),
                     search_query=search_query,
-                    sources=[SourceHit(**source) for source in _research_sources(hit["paper_id"], hit["title"], evidence_pages)],
+                    sources=[
+                        SourceHit(**source)
+                        for source in _research_sources(
+                            hit["paper_id"], hit["title"], evidence_pages, evidence_chunks
+                        )
+                    ],
                 )
 
         hits = _retrieve(search_query, limit)
@@ -334,12 +370,23 @@ async def ask_rag_stream(
         research_hit: dict | None = None
         research_seed: list[dict] | None = None
         research_evidence_pages: set[int] = set()
+        research_evidence_chunks: dict[int, str] = {}
         if _research_enabled(model) and mode != "chunks":
             hit = _top_research_hit(search_query)
             seed = _research_seed(hit) if hit else None
             if seed:
                 research_hit = hit
                 research_seed = seed
+                seed_pages = {entry["page"] for entry in seed if entry.get("page") is not None}
+                page_start, page_end = _page_fields(hit)
+                research_evidence_pages.update(seed_pages)
+                research_evidence_chunks.update(
+                    {
+                        page: hit["chunk_id"]
+                        for page in seed_pages
+                        if page_start <= page <= page_end
+                    }
+                )
 
         hits = [] if research_hit else _retrieve(search_query, limit)
 
@@ -350,7 +397,7 @@ async def ask_rag_stream(
                 yield "event: sources\ndata: []\n\n"
                 yield "event: citations\ndata: []\n\n"
                 yield f"event: token\ndata: {json.dumps(no_results_answer)}\n\n"
-                await _save_assistant(chat_id, no_results_answer)
+                await _save_assistant(chat_id, no_results_answer, sources=[])
                 yield "event: done\ndata: {}\n\n"
 
             return StreamingResponse(no_results(), media_type="text/event-stream")
@@ -368,7 +415,9 @@ async def ask_rag_stream(
                     paper_id=hit["paper_id"],
                     title=hit["title"],
                     seed_images=research_seed,
-                    callbacks=_research_callbacks(hit["paper_id"], research_evidence_pages),
+                    callbacks=_research_callbacks(
+                        hit["paper_id"], research_evidence_pages, research_evidence_chunks
+                    ),
                     toc_hint=_build_toc(hit["paper_id"]),
                     history=history,
                     max_pages=settings.RESEARCH_MAX_PAGES,
@@ -379,8 +428,10 @@ async def ask_rag_stream(
                     yield f"event: token\ndata: {json.dumps(chunk)}\n\n"
 
                 full_response = "".join(tokens)
-                await _save_assistant(chat_id, full_response)
-                sources = _research_sources(hit["paper_id"], hit["title"], research_evidence_pages)
+                sources = _research_sources(
+                    hit["paper_id"], hit["title"], research_evidence_pages, research_evidence_chunks
+                )
+                await _save_assistant(chat_id, full_response, sources=sources)
                 yield f"event: sources\ndata: {json.dumps(sources)}\n\n"
                 yield "event: done\ndata: {}\n\n"
 
@@ -401,7 +452,7 @@ async def ask_rag_stream(
                 yield f"event: token\ndata: {json.dumps(token)}\n\n"
 
             full_response = "".join(tokens)
-            await _save_assistant(chat_id, full_response)
+            await _save_assistant(chat_id, full_response, sources=sources)
             yield "event: done\ndata: {}\n\n"
 
         return StreamingResponse(event_stream(), media_type="text/event-stream", headers=_STREAM_HEADERS)

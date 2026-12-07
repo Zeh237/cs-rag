@@ -28,6 +28,7 @@ async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.run_sync(_ensure_eval_vote_judge_column)
+        await conn.run_sync(_ensure_message_sources_column)
     await _seed_default_departments()
 
 
@@ -68,6 +69,15 @@ def _ensure_eval_vote_judge_column(connection) -> None:
 
     try:
         connection.execute(sa_text("ALTER TABLE eval_votes ADD COLUMN judge VARCHAR(128)"))
+    except Exception:
+        pass
+
+
+def _ensure_message_sources_column(connection) -> None:
+    from sqlalchemy import text as sa_text
+
+    try:
+        connection.execute(sa_text("ALTER TABLE messages ADD COLUMN sources JSON"))
     except Exception:
         pass
 
